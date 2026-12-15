@@ -1,0 +1,5 @@
+{
+  "name": "loom-architect",
+  "description": "Architecture function: the format of the objects in architecture/, and the architecture/INDEX.md that every project receives",
+  "version": "0.1.0"
+}
