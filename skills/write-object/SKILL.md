@@ -82,16 +82,21 @@ Ogni oggetto comincia con `type`, `id` e `status`. L'`id` è `ADR<n>` o `OQ<n>` 
 **Un file di `requirements/` contiene una tabella, con un requirement per riga:**
 
 ```markdown
-| Id | Requirement | Fonte | Stato |
-| --- | --- | --- | --- |
-| R7 | <la regola, in una o due frasi verificabili> | <l'ADR o il documento che ne contiene il perché> | soddisfatto |
+| Id | Requirement | Fonte | Task | Stato |
+| --- | --- | --- | --- | --- |
+| R7 | <la regola, in una o due frasi verificabili> | <l'ADR o il documento che ne contiene il perché> | T12, <progetto>·T34 | soddisfatto |
 ```
+
+**La colonna Task contiene gli id delle task o delle epiche che realizzano il requirement**, oppure è vuota. Un id ha la forma `T<n>` per una task dello stesso progetto e `<progetto>·T<n>` negli altri casi, e più id sono separati da una virgola.
+
+- **quando si compila**: quando dal requirement nasce una task. La richiesta dell'umano di creare una task da un requirement vale anche come direttiva per la sola cella Task di quel requirement. La session che esegue la task non modifica la cella
+- **l'id resta** dopo la chiusura della task, anche quando la task non compare più nella lista. Viene tolto solo se la task è abbandonata senza realizzare il requirement
 
 Lo Stato vale `soddisfatto`, `in parte`, `non soddisfatto` o `rinviato`. Con `in parte` e `non soddisfatto` riporta anche che cosa manca, e con `rinviato` il segnale osservabile che rende dovuto il requirement. La verifica contiene il comando che controlla ogni requirement. Uno stato cambia solo con una prova fornita da un comando, dall'umano o da un agente che non ha scritto il codice.
 
 ## L'ADR di una modifica
 
-**Chi cambia il testo di un oggetto già scritto scrive anche l'ADR che ne contiene il perché, nello stesso commit.** L'ADR è dovuto anche per una decision che vincola più progetti. Non è dovuto per uno stato aggiornato, per una correzione di forma, per un link o per un file spostato.
+**Chi cambia il testo di un oggetto già scritto scrive anche l'ADR che ne contiene il perché, nello stesso commit.** L'ADR è dovuto anche per una decision che vincola più progetti. Non è dovuto per uno stato aggiornato, per una cella Task compilata, per una correzione di forma, per un link o per un file spostato.
 
 - **un requirement modificato o aggiunto** cita l'ADR nella colonna Fonte, accanto alle fonti che restano valide
 - **un ADR che genera o modifica requirement** li elenca nelle Conseguenze, anche quando appartengono a un altro progetto
