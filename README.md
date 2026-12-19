@@ -19,6 +19,7 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **il template dell'indice**, `templates/INDEX.md`, con il contratto della cartella, gli otto tipi di oggetto e il criterio con cui una decision diventa un ADR
 - **lo script `scripts/install-index.sh`**, che installa l'indice in un progetto
 - **il contratto del triage**, `triage/contract.md`, che la conversazione di triage di una change request riceve nel primo messaggio: come esamina la change request, gli esiti ammessi, le azioni riservate all'umano, l'output, e come esegue la risposta dell'umano
+- **lo script `scripts/check-delegation.py`**, che confronta la soluzione di un triage con la delega dell'umano
 
 Il formato di una change request non appartiene a questo plugin: si trova nel plugin `loom-feedback`.
 
@@ -37,3 +38,15 @@ Lo script scrive `architecture/INDEX.md` e ne aggiunge l'import al `CLAUDE.md` d
 - **un file ignorato da git** viene scritto comunque, con una riga `warning:` nell'output
 
 Exit code: **0** indice installato o già aggiornato · **1** il progetto non è pronto, e nessun file è cambiato · **2** argomenti non validi.
+
+## La delega del triage
+
+```bash
+loom-architect-plugin/scripts/check-delegation.py validate <delegation-file> --projects <registry.json>
+loom-architect-plugin/scripts/check-delegation.py decide <delegation-file> --projects <registry.json> --project <id> \
+  --case-type <type> --outcome <outcome> --confidence <number> [--reserved-action <id>]...
+```
+
+La delega è un file markdown dell'umano, che si trova fuori dal plugin e contiene i tipi di caso e le soglie. Il formato delle sue due tabelle è descritto nell'header dello script. Con `decide` lo script termina con exit code 0 soltanto quando la delega permette al triage di applicare la soluzione senza l'umano: la confidenza supera la soglia del tipo di caso, l'esito è ammesso e la soluzione non comprende azioni riservate all'umano. Con `validate` controlla il solo formato.
+
+Exit code: **0** soluzione delegata, o file valido · **1** soluzione non delegata · **2** argomenti o delega non validi. Una delega con una riga sbagliata non delega niente.
