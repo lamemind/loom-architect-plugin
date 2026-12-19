@@ -18,8 +18,9 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **la skill `write-object`**, che una session carica prima di scrivere un file sotto `architecture/`: nome del file, numero, front matter, sezioni e legami di ogni oggetto, e i casi in cui una modifica richiede un ADR
 - **il template dell'indice**, `templates/INDEX.md`, con il contratto della cartella, gli otto tipi di oggetto e il criterio con cui una decision diventa un ADR
 - **lo script `scripts/install-index.sh`**, che installa l'indice in un progetto
+- **il contratto del triage**, `triage/contract.md`, che la conversazione di triage di una change request riceve nel primo messaggio: come esamina la change request, gli esiti ammessi, le azioni riservate all'umano, l'output, e come esegue la risposta dell'umano
 
-Una change request di `architecture/change-requests/` non appartiene a questo plugin: il suo formato si trova nel plugin `loom-feedback`.
+Il formato di una change request non appartiene a questo plugin: si trova nel plugin `loom-feedback`.
 
 ## L'indice in un progetto
 
