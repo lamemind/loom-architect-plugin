@@ -20,6 +20,9 @@
 | `lessons-learned/` | errori riconosciuti, con la correzione |
 | `landscape/` | processi in uso che attraversano più componenti |
 | `reference-library/` | esiti delle ricerche |
+| `capabilities/` | Business Capability, con la baseline, il target e gli increment |
+
+Gli stakeholder del progetto sono elencati in `stakeholder-map.md`, e il livello della sua architettura (Strategic, Segment o Capability) è dichiarato in «Questo progetto».
 
 **Con la direttiva, una cosa da decidere diventa una open question. Una decision diventa un ADR quando cambia il testo di un oggetto o vincola più progetti.** Chi modifica l'oggetto scrive l'ADR nello stesso commit, e un requirement modificato cita l'ADR nella colonna Fonte. Uno stato aggiornato, una correzione di forma, un link o un file spostato non richiedono un ADR.
 

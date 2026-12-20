@@ -1,6 +1,6 @@
 ---
 name: write-object
-description: Contiene il formato degli oggetti di `architecture/`, cioè nome del file, numero, front matter, sezioni e legami. Va caricata prima di scrivere o modificare un file sotto `architecture/`, che sia una decision (ADR), una open question, un requirement, un principle, un viewpoint, una lesson learned, un processo di `landscape/` o una ricerca di `reference-library/`. Richiede una direttiva esplicita, cioè un DLV `[ARCHITECTURE]` o una richiesta dell'umano. Una change request di `architecture/change-requests/` ha una skill propria.
+description: Contiene il formato degli oggetti di `architecture/`, cioè nome del file, numero, front matter, sezioni e legami. Va caricata prima di scrivere o modificare un file sotto `architecture/`, che sia una decision (ADR), una open question, un requirement, un principle, un viewpoint, una lesson learned, un processo di `landscape/`, una ricerca di `reference-library/`, una Business Capability di `capabilities/`, la Stakeholder Map o il livello del progetto. Richiede una direttiva esplicita, cioè un DLV `[ARCHITECTURE]` o una richiesta dell'umano. Una change request di `architecture/change-requests/` ha una skill propria.
 allowed-tools: Bash, Read, Write, Edit, Glob
 ---
 
@@ -11,10 +11,12 @@ $ARGUMENTS
 
 **Prima di scrivere verifica di avere una direttiva esplicita**, come prescrive il contratto di `architecture/INDEX.md`. Senza la direttiva non scrivere l'oggetto: il fatto emerso si consegna come change request.
 
-## Gli otto oggetti
+## Gli oggetti
 
 | Cartella | Che cosa contiene | File | `type` | `status` |
 | --- | --- | --- | --- | --- |
+| `capabilities/` | una Business Capability, con la baseline, il target e gli increment | `<capability>.md` | `business-capability` | `draft`, poi `approved` |
+| la root di `architecture/` | gli stakeholder del progetto | `stakeholder-map.md` | `stakeholder-map` | `draft`, poi `approved` |
 | `decisions/` | una decision presa | `ADR<n>-<slug>.md` | `architecture-decision` | `accepted`, poi `superseded` |
 | `open-questions/` | una cosa da decidere | `OQ<n>-<slug>.md` | `open-question` | `open`, poi `closed` |
 | `requirements/` | i requirement di una feature in uso e il loro stato | `<feature>.md` | `architecture-requirements-repository` | `draft`, poi `approved` |
@@ -56,6 +58,8 @@ Ogni oggetto comincia con `type`, `id` e `status`. L'`id` è `ADR<n>` o `OQ<n>` 
 | `lessons-learned/` | `principles` | `C220-Part1e §10.3.7 Complete the Architecture Development Cycle and Document Lessons Learned` |
 | `landscape/` | `declared`, `approved` | `C220-Part4e §7.2 Architecture Landscape` |
 | `reference-library/` | nessuno | `C220-Part4e §7.3 Reference Library` |
+| `capabilities/` | `declared`, `approved` | `C220-Part0e §4.28 Business Capability` |
+| `stakeholder-map.md` | `declared`, `approved` | `C220-Part2e §3.4 Template Stakeholder Map` |
 
 - `session` è l'id della conversazione in cui l'oggetto viene creato, che leggi dalla variabile d'ambiente `CLAUDE_CODE_SESSION_ID`
 - ogni data è scritta in un posto solo: la data di una lesson learned si trova nel nome del file e non cambia, mentre le altre si trovano nel front matter e cambiano con le revisioni, tranne `approved`, che cambia solo con l'approvazione dell'umano
@@ -73,6 +77,8 @@ Ogni oggetto comincia con `type`, `id` e `status`. L'`id` è `ADR<n>` o `OQ<n>` 
 | `lessons-learned/` | Segnale, Correzione |
 | `landscape/` | una sezione per fase, con l'evento che avvia la fase, i controlli, gli esiti e gli strumenti |
 | `reference-library/` | una sezione per ricerca, intitolata con la domanda, con i field Esito, Misurato, Limiti e Materiale |
+| `capabilities/` | `# <la capability>`, l'apertura con l'abilità e il suo destinatario, poi Oggi, Target, Gli increment |
+| `stakeholder-map.md` | `# Stakeholder Map`, l'apertura, poi la tabella degli stakeholder |
 
 - il testo e i titoli sono scritti nella lingua del progetto, tranne Statement, Rationale e Implications, che sono i nomi di TOGAF; i nomi e i valori dei field del front matter restano in inglese
 - la Decisione riporta anche le alternative scartate con il motivo, e le parole dell'umano alla lettera quando la decision è sua
@@ -93,6 +99,30 @@ Ogni oggetto comincia con `type`, `id` e `status`. L'`id` è `ADR<n>` o `OQ<n>` 
 - **l'id resta** dopo la chiusura della task, anche quando la task non compare più nella lista. Viene tolto solo se la task è abbandonata senza realizzare il requirement
 
 Lo Stato vale `soddisfatto`, `in parte`, `non soddisfatto` o `rinviato`. Con `in parte` e `non soddisfatto` riporta anche che cosa manca, e con `rinviato` il segnale osservabile che rende dovuto il requirement. La verifica contiene il comando che controlla ogni requirement. Uno stato cambia solo con una prova fornita da un comando, dall'umano o da un agente che non ha scritto il codice.
+
+## La Business Capability, la Stakeholder Map e il livello
+
+**Un file di `capabilities/` descrive una Business Capability, ed è la sua Capability Architecture** (C220-Part3e §3.2). Va scritto quando un'abilità del business cresce per increment attraverso più task, per esempio un'automazione che viene accesa per livelli. Non va scritto per una feature che non cresce per increment, che resta descritta dal suo file di `requirements/`, né per un componente. La sezione Oggi descrive come l'abilità viene realizzata ora, con i puntatori ai requirement, alle spec e ai componenti, e la sezione Target lo stato a cui tende. Gli increment formano una tabella:
+
+```markdown
+| Increment | Che cosa consegna | Stato | Task | Fonte |
+| --- | --- | --- | --- | --- |
+| 1 | <il valore che l'increment consegna, verificabile> | in uso | T12 | <l'ADR, la spec o il documento> |
+```
+
+Lo Stato di un increment vale `in uso`, `in corso` o `target`, e la colonna Task segue le regole della colonna Task dei requirement.
+
+**`stakeholder-map.md` elenca gli stakeholder del progetto**, uno per riga:
+
+```markdown
+| Stakeholder | Ruolo | Concern | Classe | Che cosa decide o riceve |
+| --- | --- | --- | --- | --- |
+| <persona o gruppo> | <il ruolo nel progetto> | <ciò che gli interessa dell'architettura> | key players | <le decision che prende, o gli oggetti che riceve> |
+```
+
+La Classe è una delle quattro della griglia potere-interesse di TOGAF: `key players`, `keep satisfied`, `keep informed` o `minimal effort` (C220-Part2e §3.3.3). Il file va scritto in ogni progetto che ha stakeholder oltre all'umano, e aggiornato quando uno stakeholder entra o esce. Un registro degli stakeholder già tenuto dal team del cliente non viene copiato: la Stakeholder Map ne classifica gli stakeholder principali e rimanda al registro. Un fatto sconosciuto, come un ruolo non confermato, viene scritto come tale.
+
+**Il livello dell'architettura del progetto è dichiarato in una riga di §Questo progetto di `architecture/INDEX.md`**: `Strategic`, per il progetto che contiene gli oggetti comuni, oppure `Segment`, per un progetto fuori dalla famiglia loom. Una Capability Architecture non è un progetto ma un file di `capabilities/`. La roadmap di un progetto è la roadmap del suo livello.
 
 ## L'ADR di una modifica
 
