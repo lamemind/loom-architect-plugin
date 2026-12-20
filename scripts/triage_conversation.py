@@ -8,6 +8,8 @@ Nothing that the conversation asks can write, also in a project whose settings a
   not know as a read
 - the settings of the project are left out, because an allow rule of theirs would win over that. Its CLAUDE.md comes
   back as the one of an additional folder
+- the other projects are open through a Read rule, which also covers Grep, Glob and the shell commands that read a file,
+  and nothing else. As additional folders they would bring the CLAUDE.md of every project into the context
 
 The options hold for the first phase alone: whoever resumes the conversation to answer gives it its own.
 """
@@ -59,7 +61,10 @@ def read_proposal(output_fields: dict) -> Proposal:
 
 
 class TriageConversation:
-    def __init__(self, project_root: Path, shared_folder: Path, delegation_path: Path, title: str, schema: dict):
+    def __init__(
+        self, project_root: Path, shared_folder: Path, readable_roots: Sequence[Path], delegation_path: Path,
+        title: str, schema: dict
+    ):
         self.session_id = str(uuid.uuid4())
         self.spent_tokens = 0
         self.project_root = project_root
@@ -69,7 +74,8 @@ class TriageConversation:
             "--setting-sources", "user", "--strict-mcp-config", "--tools", READING_TOOLS,
             "--permission-mode", "dontAsk", "--permission-prompts", "none",
             "--add-dir", str(project_root), str(shared_folder),
-            # The triage declares its confidence without knowing the thresholds.
+            "--allowedTools", *(f"Read(/{readable_root}/**)" for readable_root in readable_roots),
+            # The triage declares its confidence without knowing the thresholds. A denial wins over the rule above.
             "--disallowedTools", f"Read(/{delegation_path})", f"Bash(*{delegation_path.name}*)",
         ]
 

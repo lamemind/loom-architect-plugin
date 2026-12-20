@@ -19,7 +19,7 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **il template dell'indice**, `templates/INDEX.md`, con il contratto della cartella, gli otto tipi di oggetto e il criterio con cui una decision diventa un ADR
 - **lo script `scripts/install-index.sh`**, che installa l'indice in un progetto
 - **il contratto del triage**, `triage/contract.md`, che la conversazione di triage di una change request riceve nel primo messaggio: come esamina la change request, gli esiti ammessi, le azioni riservate all'umano, i due output della proposta, e come esegue la risposta dell'umano
-- **lo script `scripts/triage.py`**, che accoda il triage delle change request scelte, avvia una conversazione per ciascuna e ne scrive la proposta nella change request
+- **lo script `scripts/triage.py`**, che accoda il triage delle change request indicate o di tutte quelle aperte di un progetto, avvia una conversazione per ciascuna e ne scrive la proposta nella change request
 - **lo script `scripts/check-delegation.py`**, che confronta la soluzione di un triage con la delega dell'umano
 
 Il formato di una change request non appartiene a questo plugin: si trova nel plugin `loom-feedback`.
@@ -45,16 +45,19 @@ Exit code: **0** indice installato o già aggiornato · **1** il progetto non è
 ```bash
 loom-architect-plugin/scripts/triage.py enqueue --project <id> --delegation <delegation-file> \
   --projects <registry.json> --shared <architecture-folder> --shuttle-home <shuttle-folder> \
-  [--owner-file <path> --push-owner <owner>...] [--dry-run] <change-request>...
+  [--owner-file <path> --push-owner <owner>...] [--dry-run] (<change-request>... | --every-open)
 ```
 
-Il comando scrive nella coda dello shuttle, nella lane `triage`, un job per ogni change request indicata, con il path o con il solo nome del file. Nessun argomento accoda tutte le change request di un progetto, perché l'umano legge ogni proposta nella sua conversazione. Con `--dry-run` il comando stampa l'elenco e non scrive niente.
+Il comando scrive nella coda dello shuttle, nella lane `triage`, un job per ogni change request, e ogni job avvia una conversazione propria. Con `--dry-run` il comando stampa l'elenco e non scrive niente.
 
-Il comando si ferma senza scrivere nessun job quando una delle change request indicate non è aperta, ha già un triage, ha un triage in coda o in corso, oppure ha modifiche non committate.
+Una change request può ricevere un triage quando è aperta, non ne ha già uno, nemmeno in coda o in corso, e non ha modifiche non committate.
+
+- **`<change-request>...`** indica le change request con il path o con il solo nome del file. Quando una di loro non può ricevere un triage, il comando si ferma senza scrivere nessun job
+- **`--every-open`** comprende tutte le change request del progetto che possono ricevere un triage. Il comando stampa le change request aperte che esclude, con il motivo
 
 - **`--delegation`** è il file della delega, descritto nella sezione seguente
-- **`--projects`** è il registro dei progetti, un file JSON con la chiave `projects`
-- **`--shared`** è la cartella `architecture/` con gli oggetti comuni a più progetti, che ogni triage può leggere
+- **`--projects`** è il registro dei progetti, un file JSON con la chiave `projects`. Ogni triage può leggere i file di tutti i progetti del registro, ma non la loro storia di git
+- **`--shared`** è la cartella `architecture/` con gli oggetti comuni a più progetti
 - **`--push-owner`** è un owner che ammette il push, e può essere ripetuto. **`--owner-file`** è il file JSON del progetto, con il path a partire dalla root, la cui chiave `owner` nomina l'owner. Il triage pubblica il proprio commit solo quando i due valori coincidono. Senza gli argomenti, il file o la chiave il commit resta in locale
 - **`--shuttle-home`** è la cartella di stato dello shuttle. Senza l'argomento vale la variabile `LOOM_SHUTTLE_HOME`
 

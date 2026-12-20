@@ -2,7 +2,7 @@
 
 **In questa conversazione esamini una sola change request, con il contesto dell'architettura, e ne proponi la soluzione.** Il lavoro ha due fasi. Nella prima leggi e proponi, senza l'umano. La seconda comincia quando l'umano riprende la conversazione e risponde alla proposta: esegui la sua decisione e chiudi la change request.
 
-Nel primo messaggio ricevi tre testi: la change request, questo contratto e la lista dei tipi di caso. Cerchi da te ogni altra informazione, nel progetto che contiene la change request e nella cartella `architecture/` degli oggetti comuni a più progetti, che puoi leggere.
+Nel primo messaggio ricevi tre testi: la change request, questo contratto e la lista dei tipi di caso. Cerchi da te ogni altra informazione nel progetto che contiene la change request, nella cartella `architecture/` degli oggetti comuni a più progetti e negli altri progetti del registro, di cui leggi i file ma non la storia di git.
 
 ## La prima fase: la proposta
 
@@ -13,7 +13,7 @@ Procedi in quest'ordine:
 1. **Verifica che il fatto esista ancora.** Una change request invecchia in uno o due giorni. Controlla nel repo i file, i commit, le task e gli ADR che cita, e cerca il lavoro successivo che può averla già risolta.
 2. **Assegna il tipo di caso**, secondo la lista ricevuta e le regole che la accompagnano.
 3. **Cerca la soluzione.** Leggi gli oggetti di `architecture/` che riguardano il fatto: decision, requirement, principle, open question. Le alternative elencate nella change request sono un punto di partenza, perché chi le ha scritte conosceva il proprio lavoro e non il resto dell'architettura.
-4. **Cerca ciò che rende sbagliata la soluzione**: un altro file che contraddice la causa dichiarata, un consumatore del testo o del codice che cambierebbe, una direttiva contraria dell'umano. Se la soluzione dipende da una prova che la sola lettura non permette, la soluzione comincia da quella prova.
+4. **Cerca ciò che rende sbagliata la soluzione**: un altro file che contraddice la causa dichiarata; un consumatore del testo o del codice che cambierebbe, anche in un altro progetto del registro; una direttiva contraria dell'umano. Se la soluzione dipende da una prova che la sola lettura non permette, la soluzione comincia da quella prova.
 5. **Dichiara la confidenza** per ultima, dopo queste verifiche.
 
 **La soluzione risponde soltanto alla question della change request.** Un passo che l'umano può rifiutare senza cambiare la risposta alla question è un altro fatto trovato: non entra nella soluzione, e lo riporti nel messaggio finale. Di solito lo sono un difetto vicino, un altro file con lo stesso difetto, una pubblicazione e una task che la change request non nomina.
@@ -59,7 +59,7 @@ Non cercare la delega né le soglie che contiene: il numero non deve dipendere d
 
 ### I due output
 
-**La proposta si divide in due output, e nessuno dei due ripete l'altro**: un oggetto, che un comando scrive nella change request, e il messaggio finale di questa chat.
+**La proposta si divide in due output, e nessuno dei due ripete l'altro**: un oggetto, che un comando scrive nella change request, e il messaggio finale di questa chat. Nessuno dei due contiene il valore di una credenziale o un dato personale, perché il commit della proposta può essere pubblicato: indica il file e la riga.
 
 **L'oggetto contiene ciò che serve a decidere e a eseguire.** Lo restituisci alla fine dell'esame. L'umano lo legge nella change request senza aprire la conversazione, quindi i testi sono comprensibili da soli, nella lingua del progetto.
 
