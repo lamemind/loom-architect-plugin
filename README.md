@@ -19,7 +19,7 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **il template dell'indice**, `templates/INDEX.md`, con il contratto della cartella, gli otto tipi di oggetto e il criterio con cui una decision diventa un ADR
 - **lo script `scripts/install-index.sh`**, che installa l'indice in un progetto
 - **il contratto del triage**, `triage/contract.md`, che la conversazione di triage di una change request riceve nel primo messaggio: come esamina la change request, gli esiti ammessi, le azioni riservate all'umano, i due output della proposta, e come esegue la risposta dell'umano
-- **lo script `scripts/triage.py`**, che accoda il triage delle change request indicate o di tutte quelle aperte di un progetto, avvia una conversazione per ciascuna e ne scrive la proposta nella change request
+- **lo script `scripts/triage.py`**, che accoda il triage delle change request indicate o di tutte quelle aperte di un progetto, avvia una conversazione per ciascuna e ne scrive la proposta nella change request, poi inoltra alla conversazione la risposta dell'umano oppure chiude la change request senza la conversazione
 - **lo script `scripts/check-delegation.py`**, che confronta la soluzione di un triage con la delega dell'umano
 
 Il formato di una change request non appartiene a questo plugin: si trova nel plugin `loom-feedback`.
@@ -79,7 +79,25 @@ L'ultima riga dell'output del job riporta l'esito:
 
 Dopo `proposed` e `applied` la riga riporta anche se il commit è stato pubblicato. Un push rifiutato non viene forzato né ripetuto, e il job non fallisce. Il push pubblica anche gli altri commit locali del branch.
 
-Ogni commit contiene il solo file della change request. Dopo `discarded`, `refused` o un guasto la change request può essere accodata di nuovo. Per rispondere a una proposta l'umano riprende la conversazione, il cui id si trova nel field `triage-session`.
+Ogni commit contiene il solo file della change request. Dopo `discarded`, `refused` o un guasto la change request può essere accodata di nuovo.
+
+## La risposta dell'umano
+
+Una change request con lo `status` `proposed` aspetta la risposta dell'umano. L'umano risponde dal dettaglio della change request in cockpit, che lancia uno di questi comandi, oppure riprende la conversazione, il cui id si trova nel field `triage-session`.
+
+```bash
+loom-architect-plugin/scripts/triage.py answer --project <id> --projects <registry.json> --shuttle-home <shuttle-folder> \
+  --decision approve|reject [--permission-mode <mode>] [--owner-file <path> --push-owner <owner>...] <change-request>
+loom-architect-plugin/scripts/triage.py close --project <id> --projects <registry.json> --decision approve|leave \
+  [--owner-file <path> --push-owner <owner>...] <change-request>
+```
+
+- **`answer`** scrive nella lane `triage` il job che inoltra la decisione alla conversazione di triage. Con `approve` il job invia il messaggio di approvazione del contratto, e con `reject` il job chiede una soluzione diversa. Il nome del job precede i nomi dei triage, quindi la lane lo lancia per primo. Il job esegue `triage.py run-answer`, che riprende la conversazione per un turno con il permission mode del progetto, `--permission-mode`, e nega ogni richiesta di permesso. `bypassPermissions` non è ammesso
+- **`close`** chiude la change request senza la conversazione, con `decided-by: human`. L'umano sceglie `approve` per approvare una proposta con l'esito `archive`, e il comando scrive `triage-review: approved`. L'umano sceglie `leave` per non intervenire, e il comando scrive `triage-review: rejected`
+
+L'ultima riga dell'output di `run-answer` vale `closed` quando la conversazione ha chiuso la change request, e `waiting` quando si è fermata con una domanda o senza completare la soluzione: in quel caso la change request resta `proposed`, e l'ultimo messaggio della conversazione compare nell'output. Dopo il turno `run-answer` esegue il push come `run`.
+
+Exit code di `answer`: **0** job scritto · **2** argomenti non validi, oppure una change request che non è `proposed`, che non ha una conversazione o che ha già una risposta in coda o in corso. Exit code di `run-answer`: come `run`. Exit code di `close`: **0** change request chiusa · **1** un guasto, oppure un hook che ha rifiutato il commit, e il file è quello di prima · **2** argomenti non validi, oppure una change request che non può essere chiusa così.
 
 Exit code di `enqueue`: **0** job scritti o elencati · **2** argomenti, registro o delega non validi. Exit code di `run`: **0** il job ha lavorato, con qualunque esito · **1** un guasto della conversazione o di git · **2** argomenti non validi · **143** job interrotto.
 

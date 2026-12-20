@@ -13,6 +13,8 @@ from pathlib import Path
 
 REQUESTS_FOLDER = "architecture/change-requests"
 OUTCOME_HEADING = "## Outcome"
+PROPOSAL_HEADING = "## Proposal"
+OUTCOME_LABEL = re.compile(r"^\*\*Esito\*\*:[ \t]*`?([a-z-]+)`?", re.MULTILINE)
 EMPTY_VALUE = "nessuna"
 LOCK_ATTEMPTS = 30
 LOCK_ERROR = re.compile(r"index\.lock|\.lock': File exists|cannot lock ref")
@@ -87,7 +89,7 @@ def proposal_section(proposal: Proposal, failure_reason: str = "") -> str:
     """What the human needs to decide and to execute: the message of the examination holds the evidence."""
     reserved_actions = ", ".join(f"`{action_id}`" for action_id in proposal.reserved_actions) or EMPTY_VALUE
     paragraphs = [
-        "## Proposal",
+        PROPOSAL_HEADING,
         f"**Esito**: `{proposal.outcome}`",
         f"**Sintesi**: {section_text(proposal.summary)}",
         f"**Soluzione**:\n\n{section_text(proposal.solution)}",
@@ -124,14 +126,30 @@ def proposed_text(request_text: str, proposal: Proposal, session_id: str, failur
     return add_proposal(with_fields, proposal_section(proposal, failure_reason))
 
 
+def closed_text(request_text: str, closing_fields: dict[str, str], outcome_text: str) -> str:
+    """The change request closed, with the outcome after every other section."""
+    with_fields = write_fields(request_text, {"status": "closed", **closing_fields})
+    return f"{with_fields.rstrip()}\n\n{OUTCOME_HEADING}\n\n{outcome_text}\n"
+
+
 def applied_text(request_text: str, proposal: Proposal, session_id: str, delegation_row: str, delegation_name: str) -> str:
     """The change request closed by the triage, which a row of the delegation allows."""
-    closed_fields = {"status": "closed", "decided-by": "delegate", **triage_fields(proposal, session_id)}
-    with_proposal = add_proposal(write_fields(request_text, closed_fields), proposal_section(proposal))
-    return (f"{with_proposal.rstrip()}\n\n{OUTCOME_HEADING}\n\n"
-            f"Il triage ha chiuso la change request entro la delega dell'umano, senza altre modifiche. La soluzione è "
-            f"quella della sezione `## Proposal`.\n\n"
-            f"Riga della delega, in `{delegation_name}`: `{delegation_row}`\n")
+    with_proposal = add_proposal(write_fields(request_text, triage_fields(proposal, session_id)), proposal_section(proposal))
+    return closed_text(with_proposal, {"decided-by": "delegate"}, (
+        f"Il triage ha chiuso la change request entro la delega dell'umano, senza altre modifiche. La soluzione è "
+        f"quella della sezione `## Proposal`.\n\nRiga della delega, in `{delegation_name}`: `{delegation_row}`"))
+
+
+def human_closed_text(request_text: str, review: str, outcome_text: str) -> str:
+    """The change request that the human closed without the conversation of its triage."""
+    return closed_text(request_text, {"decided-by": "human", "triage-review": review}, outcome_text)
+
+
+def proposal_outcome(request_text: str) -> str:
+    """The label **Esito** of the proposal; empty when the request has no proposal."""
+    _, _, proposal_text = request_text.partition(f"\n{PROPOSAL_HEADING}\n")
+    outcome_match = OUTCOME_LABEL.search(proposal_text.partition(f"\n{OUTCOME_HEADING}\n")[0])
+    return outcome_match[1] if outcome_match else ""
 # </editor-fold>
 
 
@@ -159,12 +177,16 @@ class RequestFile:
         completed = self.run_git("show", f"HEAD:./{self.relative_path}")
         return completed.stdout.decode("utf-8") if completed.returncode == 0 else ""
 
-    def unavailable_reason(self) -> str:
-        """Why a triage cannot start on the file; empty when it can."""
+    @property
+    def fields(self) -> dict[str, str]:
+        return read_fields(self.original_text)
+
+    def unavailable_reason(self, expected_status: str = "open") -> str:
+        """Why the file cannot be worked on in its expected status, `open` for a triage; empty when it can."""
         if not self.original_text:
             return "the file does not exist"
-        status = read_fields(self.original_text).get("status")
-        if status != "open":
+        status = self.fields.get("status")
+        if status != expected_status:
             return f"status {status}"
         if self.original_text != self.committed_text():
             return "its text is not committed yet"

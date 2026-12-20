@@ -13,7 +13,9 @@ Nothing that the conversation asks can write, also in a project whose settings a
 - the other projects are open through a Read rule, which also covers Grep, Glob and the shell commands that read a file,
   and nothing else. As additional folders they would bring the CLAUDE.md of every project into the context
 
-The options hold for the first phase alone: whoever resumes the conversation to answer gives it its own.
+The options hold for the first phase alone: whoever resumes the conversation to answer gives it its own. A job of the
+shuttle that brings the answer of the human (answer_conversation) gives the permission mode of the project, and denies
+whatever would ask a permission, because nobody is there to give it.
 """
 
 import json
@@ -21,7 +23,7 @@ import os
 import subprocess
 import uuid
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -34,7 +36,44 @@ MEMORY_OF_FOLDERS = {"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1"}
 
 
 class ConversationError(Exception):
-    """The conversation gave no proposal."""
+    """The conversation gave no proposal, or no answer."""
+
+
+@dataclass(frozen=True)
+class Turn:
+    """One turn of `claude -p`: its result and the tokens that it spent, which count also when it failed."""
+    result: dict
+    spent_tokens: int
+    is_failed: bool
+
+    def checked_result(self) -> dict:
+        if self.is_failed:
+            raise ConversationError(f"the conversation ended with {self.result.get('subtype')}: "
+                                    f"{str(self.result.get('result'))[:500]}")
+        return self.result
+
+
+def run_turn(command: list[str], message_text: str, folder: Path, environment: dict[str, str]) -> Turn:
+    """Sends a message on the input of `claude -p`; ConversationError when the output has no result."""
+    try:
+        completed = subprocess.run(command, input=message_text, text=True, capture_output=True, cwd=folder,
+                                   env=environment)
+    except OSError as error:
+        raise ConversationError(f"claude did not start: {error}") from None
+    try:
+        result = json.loads(completed.stdout, parse_float=Decimal)
+        spent_tokens = sum(result["usage"].get(field_name) or 0 for field_name in USAGE_FIELDS)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise ConversationError(f"claude exited {completed.returncode} without a result: "
+                                f"{(completed.stderr or completed.stdout).strip()[-500:]}") from None
+    return Turn(result, spent_tokens, completed.returncode != 0 or bool(result.get("is_error")))
+
+
+def answer_conversation(project_root: Path, session_id: str, message_text: str, permission_mode: str) -> Turn:
+    """The answer of the human to the proposal, in a turn without the human: what would ask a permission is denied."""
+    command = ["claude", "-p", "--resume", session_id, "--output-format", "json",
+               "--permission-mode", permission_mode, "--permission-prompts", "none"]
+    return run_turn(command, message_text, project_root, dict(os.environ))
 
 
 def output_schema(case_types: Sequence[str], known_outcomes: Sequence[str], reserved_actions: Sequence[str]) -> dict:
@@ -113,18 +152,6 @@ class TriageConversation:
     def send_message(self, message_text: str, session_option: str, *turn_options: str) -> dict:
         """The result of one turn, with its tokens added to the spent ones."""
         command = ["claude", "-p", session_option, self.session_id, *self.shared_options, *turn_options]
-        try:
-            completed = subprocess.run(command, input=message_text, text=True, capture_output=True,
-                                       cwd=self.project_root, env={**os.environ, **MEMORY_OF_FOLDERS})
-        except OSError as error:
-            raise ConversationError(f"claude did not start: {error}") from None
-        try:
-            result = json.loads(completed.stdout, parse_float=Decimal)
-            self.spent_tokens += sum(result["usage"].get(field_name) or 0 for field_name in USAGE_FIELDS)
-        except (ValueError, KeyError, TypeError, AttributeError):
-            raise ConversationError(f"claude exited {completed.returncode} without a result: "
-                                    f"{(completed.stderr or completed.stdout).strip()[-500:]}") from None
-        if completed.returncode != 0 or result.get("is_error"):
-            raise ConversationError(f"the conversation ended with {result.get('subtype')}: "
-                                    f"{str(result.get('result'))[:500]}")
-        return result
+        turn = run_turn(command, message_text, self.project_root, {**os.environ, **MEMORY_OF_FOLDERS})
+        self.spent_tokens += turn.spent_tokens
+        return turn.checked_result()

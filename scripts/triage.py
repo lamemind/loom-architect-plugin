@@ -7,6 +7,12 @@ Usage:
                     (<request>... | --every-open)
   triage.py run --project <id> --delegation <file> --projects <registry.json> --shared <folder>
                 [--owner-file <path> --push-owner <owner>...] <request>
+  triage.py answer --project <id> --projects <registry.json> --decision approve|reject [--permission-mode <mode>]
+                   [--owner-file <path> --push-owner <owner>...] [--shuttle-home <folder>] <request>
+  triage.py run-answer --decision approve|reject [--permission-mode <mode>] [--owner-file <path> --push-owner <owner>...]
+                       <request>
+  triage.py close --project <id> --projects <registry.json> --decision approve|leave
+                  [--owner-file <path> --push-owner <owner>...] <request>
 
 <request> is the file of a change request, as a path from the root of the project; `enqueue` accepts its name alone.
 --delegation is the file of the human with the case types and the thresholds, in the format that check-delegation.py
@@ -43,8 +49,22 @@ Every commit holds the file of the request alone. A push that git refuses is not
 line of the output names the outcome and what happened to the push, and the tokens go to
 $LOOM_SHUTTLE_RUN_DIR/tokens.txt.
 
-Exit codes of `run`: 0 the job worked, whatever the outcome · 1 a fault: the conversation, git, or a file that cannot
-be read · 2 wrong usage · 143 stopped by SIGTERM. Exit codes of `enqueue`: 0 jobs written or listed · 2 nothing written.
+The answer of the human to a proposal, whose request has the status `proposed`, reaches its conversation without a chat
+of the human: the human answers from the detail of the request, and reads the chat only when it stops.
+- `answer` writes in the lane `triage` the job that brings the decision to the conversation: `approve` sends the message
+  of approval that the contract of the triage states, `reject` asks for another solution. The name of the job sorts
+  before the names of the triages, which start with the year, so the lane launches it first: the human waits for it.
+  --permission-mode is the one of the project, and `bypassPermissions` is refused
+- `run-answer` is that job: the conversation executes the decision in one turn, in which whatever would ask a
+  permission is denied, and the commits are pushed as after `run`. The last line is `closed` when the conversation
+  closed the request, and `waiting` when it stopped with a question, or with a solution that it could not complete
+- `close` closes the request without the conversation, with `decided-by: human`: `approve` when the outcome of the
+  proposal is `archive`, which needs no other change, and `leave` when the human decides not to intervene
+
+Exit codes of `run` and `run-answer`: 0 the job worked, whatever the outcome · 1 a fault: the conversation, git, or a
+file that cannot be read · 2 wrong usage · 143 stopped by SIGTERM. Exit codes of `enqueue` and `answer`: 0 jobs
+written or listed · 2 nothing written. Exit codes of `close`: 0 closed · 1 a fault, or a hook that refused the commit,
+and the file is the original one · 2 wrong usage, or a request that cannot be closed so.
 """
 
 import argparse
@@ -61,18 +81,35 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))  # -I leaves out the folder of the script
 
 from change_request import (  # noqa: E402
-    REQUESTS_FOLDER, InvalidRequest, Proposal, RequestChanged, RequestFile, applied_text, proposed_text, read_fields,
+    REQUESTS_FOLDER, InvalidRequest, Proposal, RequestChanged, RequestFile, applied_text, human_closed_text,
+    proposal_outcome, proposed_text, read_fields,
 )
 from delegation import (  # noqa: E402
     KNOWN_OUTCOMES, InvalidDelegation, load_case_types, load_delegation, load_projects, read_table, refusal_reason,
 )
-from triage_conversation import ConversationError, TriageConversation, output_schema  # noqa: E402
+from triage_conversation import (  # noqa: E402
+    ConversationError, TriageConversation, answer_conversation, output_schema,
+)
 
 CONTRACT_PATH = PLUGIN_ROOT / "triage" / "contract.md"
 RESERVED_ACTIONS_HEADER = ["Id", "Azione o caso"]
 TRIAGE_LANE = "triage"
 TIMEOUT_SECONDS = 1800
 MAX_CORRECTIONS = 2
+# The messages that the conversation receives from the job of an answer; the contract of the triage states the first.
+ANSWER_MESSAGES = {
+    "approve": "Approvo la proposta.",
+    "reject": "Rifiuto la proposta: proponi in chat una soluzione diversa.",
+}
+# The closings without the conversation: the review of the proposal, and the outcome that the request receives.
+CLOSINGS = {
+    "approve": ("approved", "L'umano ha approvato la proposta di archiviazione, e la change request è chiusa senza altre "
+                            "modifiche e senza la conversazione di triage."),
+    "leave": ("rejected", "L'umano ha deciso di non intervenire: la change request è chiusa senza altre modifiche, e la "
+                          "soluzione della sezione `## Proposal` non è stata eseguita."),
+}
+ANSWER_JOB_PREFIX = "0-answer"
+PERMISSION_MODES = ["acceptEdits", "auto", "manual", "dontAsk", "plan"]
 
 
 class WrongUsage(Exception):
@@ -80,10 +117,10 @@ class WrongUsage(Exception):
 
 
 # <editor-fold desc="enqueue">
-def triaged_request(job: dict) -> tuple[str, str] | None:
-    """The root and the path of the request that a job of the queue examines; None for any other job."""
+def triaged_request(job: dict, job_command: str) -> tuple[str, str] | None:
+    """The root and the path of the request of a job of this command, `run` or `run-answer`; None for any other job."""
     command = job.get("command")
-    if not isinstance(command, list) or len(command) < 3 or command[1] != "run":
+    if not isinstance(command, list) or len(command) < 3 or command[1] != job_command:
         return None
     return (job.get("cwd"), command[-1]) if Path(str(command[0])).name == Path(__file__).name else None
 
@@ -97,15 +134,15 @@ def read_json_object(json_path: Path) -> dict:
     return content if isinstance(content, dict) else {}
 
 
-def busy_requests(shuttle_home: Path) -> set[tuple[str, str]]:
-    """The requests whose triage is in the queue or running, as root and path."""
+def busy_requests(shuttle_home: Path, job_command: str = "run") -> set[tuple[str, str]]:
+    """The requests with a job of the command in the queue or running, as root and path."""
     # The shuttle moves a job from the queue to the runs: read in this order, no job can be missed.
     waiting_jobs = [read_json_object(job_path) for job_path in (shuttle_home / "queue").glob("*.json")]
     running_jobs = [
         read_json_object(state_path.with_name("job.json")) for state_path in (shuttle_home / "runs").glob("*/run.json")
         if read_json_object(state_path).get("status") == "running"
     ]
-    return {request_key for job in waiting_jobs + running_jobs if (request_key := triaged_request(job))}
+    return {request_key for job in waiting_jobs + running_jobs if (request_key := triaged_request(job, job_command))}
 
 
 def is_blocking(request_file: RequestFile) -> bool:
@@ -150,34 +187,54 @@ def every_open_request(project_root: Path, busy_keys: set[tuple[str, str]]) -> l
     return request_files
 
 
+def utc_stamp() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+
+
+def slug_of(project_id: str, request_file: RequestFile) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", f"{project_id}-{request_file.request_slug}".lower()).strip("-")
+
+
 def write_job(queue_folder: Path, job_name: str, job: dict) -> None:
     temporary_path = queue_folder / f".{job_name}.json.tmp"
     temporary_path.write_text(json.dumps(job, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     temporary_path.rename(queue_folder / f"{job_name}.json")
 
 
-def enqueue_triages(arguments: argparse.Namespace) -> int:
+def check_shuttle_home(arguments: argparse.Namespace) -> None:
     if arguments.shuttle_home is None or not (arguments.shuttle_home / "queue").is_dir():
         raise WrongUsage("--shuttle-home, or $LOOM_SHUTTLE_HOME, must name the folder of the shuttle with its queue")
-    projects, project_id = load_projects(arguments.projects), arguments.project_id
-    if project_id not in projects:
-        raise WrongUsage(f"not in the registry: {project_id}")
-    load_delegation(arguments.delegation, set(projects))
-    project_root, busy_keys = Path(projects[project_id]).resolve(), busy_requests(arguments.shuttle_home)
+
+
+def project_root_of(arguments: argparse.Namespace) -> Path:
+    projects = load_projects(arguments.projects)
+    if arguments.project_id not in projects:
+        raise WrongUsage(f"not in the registry: {arguments.project_id}")
+    return Path(projects[arguments.project_id]).resolve()
+
+
+def push_options_of(arguments: argparse.Namespace) -> list[str]:
+    push_options = [f"--push-owner={owner_name}" for owner_name in arguments.push_owners]
+    return push_options + ([f"--owner-file={arguments.owner_file}"] if arguments.owner_file else [])
+
+
+def enqueue_triages(arguments: argparse.Namespace) -> int:
+    check_shuttle_home(arguments)
+    project_id, project_root = arguments.project_id, project_root_of(arguments)
+    load_delegation(arguments.delegation, set(load_projects(arguments.projects)))
+    busy_keys = busy_requests(arguments.shuttle_home)
     if bool(arguments.requests) == arguments.every_open:
         raise WrongUsage("name the requests, or use --every-open")
     chosen_requests = (every_open_request(project_root, busy_keys) if arguments.every_open
                        else named_requests(project_root, arguments.requests, busy_keys))
     chosen_requests.sort(key=lambda request_file: not is_blocking(request_file))
-    push_options = [f"--push-owner={owner_name}" for owner_name in arguments.push_owners]
-    if arguments.owner_file:
-        push_options.append(f"--owner-file={arguments.owner_file}")
-    time_stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    push_options = push_options_of(arguments)
+    time_stamp = utc_stamp()
     for job_number, request_file in enumerate(chosen_requests, 1):
         print(f"  {'blocking' if is_blocking(request_file) else 'open':8}  {project_id}/{request_file.file_path.name}")
         if arguments.dry_run:
             continue
-        job_slug = re.sub(r"[^a-z0-9]+", "-", f"{project_id}-{request_file.request_slug}".lower()).strip("-")
+        job_slug = slug_of(project_id, request_file)
         write_job(arguments.shuttle_home / "queue", f"{time_stamp}-{job_number:03d}-triage-{job_slug}", {
             "kind": "command",
             "lane": TRIAGE_LANE,
@@ -300,28 +357,119 @@ def run_triage(arguments: argparse.Namespace) -> int:
 # </editor-fold>
 
 
+# <editor-fold desc="the answer of the human">
+def named_request(project_root: Path, request_path: str) -> RequestFile:
+    return RequestFile(project_root, f"{REQUESTS_FOLDER}/{Path(request_path).name}")
+
+
+def enqueue_answer(arguments: argparse.Namespace) -> int:
+    check_shuttle_home(arguments)
+    request_file = named_request(project_root_of(arguments), arguments.request)
+    if (str(request_file.project_root), request_file.relative_path) in busy_requests(arguments.shuttle_home, "run-answer"):
+        raise WrongUsage(f"{request_file.relative_path}: an answer is already in the queue or running")
+    reason = request_file.unavailable_reason("proposed") or ("" if request_file.fields.get("triage-session")
+                                                              else "no conversation of the triage")
+    if reason:
+        raise WrongUsage(f"{request_file.relative_path}: {reason}")
+    job_name = f"{ANSWER_JOB_PREFIX}-{utc_stamp()}-{slug_of(arguments.project_id, request_file)}"
+    write_job(arguments.shuttle_home / "queue", job_name, {
+        "kind": "command",
+        "lane": TRIAGE_LANE,
+        "cwd": str(request_file.project_root),
+        "timeout_seconds": TIMEOUT_SECONDS,
+        "command": [
+            str(Path(__file__).resolve()), "run-answer", "--decision", arguments.decision,
+            "--permission-mode", arguments.permission_mode, *push_options_of(arguments), request_file.relative_path,
+        ],
+        "label": f"risposta al triage · {arguments.project_id}/{request_file.request_slug}",
+    })
+    print(f"triage answer: {arguments.decision} enqueued as {job_name}")
+    return 0
+
+
+def run_answer(arguments: argparse.Namespace) -> int:
+    run_folder = os.environ.get("LOOM_SHUTTLE_RUN_DIR")
+    if not run_folder:
+        raise WrongUsage("run-answer is a job of the shuttle: write it with answer")
+    request_file = RequestFile(Path.cwd(), arguments.request)
+    reason = request_file.unavailable_reason("proposed")
+    session_id = request_file.fields.get("triage-session") if not reason else ""
+    if not session_id:
+        print(f"skipped  {arguments.request}: {reason or 'no conversation of the triage'}")
+        return 0
+    print(f"conversation {session_id}")
+    turn = answer_conversation(request_file.project_root, session_id, ANSWER_MESSAGES[arguments.decision],
+                               arguments.permission_mode)
+    Path(run_folder, "tokens.txt").write_text(f"{turn.spent_tokens}\n", encoding="utf-8")
+    print(str(turn.checked_result().get("result") or "").strip())
+    current_text = request_file.read_text()
+    is_closed = bool(current_text) and read_fields(current_text).get("status") == "closed"
+    print(f"{'closed' if is_closed else 'waiting'}  {arguments.request}  {push_result(request_file, arguments)}")
+    return 0
+
+
+def close_request(arguments: argparse.Namespace) -> int:
+    request_file = named_request(project_root_of(arguments), arguments.request)
+    reason = request_file.unavailable_reason("proposed")
+    if not reason and arguments.decision == "approve" and proposal_outcome(request_file.original_text) != "archive":
+        reason = "without its conversation only a proposal of archiving is approved"
+    if reason:
+        raise WrongUsage(f"{request_file.relative_path}: {reason}")
+    review, outcome_text = CLOSINGS[arguments.decision]
+    refusal_text = request_file.commit_text(human_closed_text(request_file.original_text, review, outcome_text),
+                                            f"change request: {request_file.request_slug}")
+    if refusal_text:
+        print(f"commit refused:\n{refusal_text}\nrefused  {request_file.relative_path}")
+        return 1
+    print(f"closed  {request_file.relative_path}  {push_result(request_file, arguments)}")
+    return 0
+# </editor-fold>
+
+
 def absolute_path(path_text: str) -> Path:
     return Path(path_text).expanduser().resolve()
 
 
 def parse_arguments() -> argparse.Namespace:
-    shared_arguments = argparse.ArgumentParser(add_help=False)
-    shared_arguments.add_argument("--project", required=True, dest="project_id", metavar="ID")
-    shared_arguments.add_argument("--delegation", type=absolute_path, required=True, metavar="FILE")
-    shared_arguments.add_argument("--projects", type=absolute_path, required=True, metavar="REGISTRY")
-    shared_arguments.add_argument("--shared", type=absolute_path, required=True, metavar="FOLDER")
-    shared_arguments.add_argument("--owner-file", metavar="PATH", help="from the root of the project")
-    shared_arguments.add_argument("--push-owner", action="append", default=[], dest="push_owners", metavar="OWNER")
+    push_arguments = argparse.ArgumentParser(add_help=False)
+    push_arguments.add_argument("--owner-file", metavar="PATH", help="from the root of the project")
+    push_arguments.add_argument("--push-owner", action="append", default=[], dest="push_owners", metavar="OWNER")
+    registry_arguments = argparse.ArgumentParser(add_help=False, parents=[push_arguments])
+    registry_arguments.add_argument("--project", required=True, dest="project_id", metavar="ID")
+    registry_arguments.add_argument("--projects", type=absolute_path, required=True, metavar="REGISTRY")
+    triage_arguments = argparse.ArgumentParser(add_help=False, parents=[registry_arguments])
+    triage_arguments.add_argument("--delegation", type=absolute_path, required=True, metavar="FILE")
+    triage_arguments.add_argument("--shared", type=absolute_path, required=True, metavar="FOLDER")
+    queue_arguments = argparse.ArgumentParser(add_help=False)
+    queue_arguments.add_argument("--shuttle-home", type=absolute_path, default=os.environ.get("LOOM_SHUTTLE_HOME"))
+    answer_arguments = argparse.ArgumentParser(add_help=False)
+    answer_arguments.add_argument("--decision", required=True, choices=list(ANSWER_MESSAGES))
+    answer_arguments.add_argument("--permission-mode", default="manual", choices=PERMISSION_MODES)
+    request_help = "the change request, as a path from the root of the project or as the name of its file"
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    enqueue_parser = commands.add_parser("enqueue", parents=[shared_arguments])
-    enqueue_parser.add_argument("requests", nargs="*", metavar="request", help="the file of a change request")
+    enqueue_parser = commands.add_parser("enqueue", parents=[triage_arguments, queue_arguments])
+    enqueue_parser.add_argument("requests", nargs="*", metavar="request", help=request_help)
     enqueue_parser.add_argument("--every-open", action="store_true", help="every request that can receive a triage")
-    enqueue_parser.add_argument("--shuttle-home", type=absolute_path, default=os.environ.get("LOOM_SHUTTLE_HOME"))
     enqueue_parser.add_argument("--dry-run", action="store_true")
-    run_parser = commands.add_parser("run", parents=[shared_arguments])
+    run_parser = commands.add_parser("run", parents=[triage_arguments])
     run_parser.add_argument("request", help="the path of the change request, from the working directory")
+    answer_parser = commands.add_parser("answer", parents=[registry_arguments, queue_arguments, answer_arguments])
+    answer_parser.add_argument("request", help=request_help)
+    run_answer_parser = commands.add_parser("run-answer", parents=[push_arguments, answer_arguments])
+    run_answer_parser.add_argument("request", help="the path of the change request, from the working directory")
+    close_parser = commands.add_parser("close", parents=[registry_arguments])
+    close_parser.add_argument("--decision", required=True, choices=list(CLOSINGS))
+    close_parser.add_argument("request", help=request_help)
     return parser.parse_args()
+
+
+COMMANDS = {
+    "enqueue": enqueue_triages, "run": run_triage, "answer": enqueue_answer, "run-answer": run_answer,
+    "close": close_request,
+}
+# A command that writes the queue writes nothing when it fails: an error of whoever runs it, and not a fault.
+NOTHING_DONE_ON_FAILURE = {"enqueue", "answer"}
 
 
 def main() -> int:
@@ -330,13 +478,13 @@ def main() -> int:
     # As an exception, the signal of the shuttle still lets commit_text put the original text back.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
-        return enqueue_triages(arguments) if arguments.command == "enqueue" else run_triage(arguments)
+        return COMMANDS[arguments.command](arguments)
     except WrongUsage as error:
         print(f"triage {arguments.command}: {error}", file=sys.stderr)
         return 2
     except (ConversationError, InvalidDelegation, InvalidRequest, OSError) as error:
         print(f"triage {arguments.command}: {error}", file=sys.stderr)
-        return 2 if arguments.command == "enqueue" else 1
+        return 2 if arguments.command in NOTHING_DONE_ON_FAILURE else 1
 
 
 if __name__ == "__main__":

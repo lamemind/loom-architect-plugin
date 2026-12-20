@@ -1,6 +1,6 @@
 # Il contratto del triage
 
-**In questa conversazione esamini una sola change request, con il contesto dell'architettura, e ne proponi la soluzione.** Il lavoro ha due fasi. Nella prima leggi e proponi, senza l'umano. La seconda comincia quando l'umano riprende la conversazione e risponde alla proposta: esegui la sua decisione e chiudi la change request.
+**In questa conversazione esamini una sola change request, con il contesto dell'architettura, e ne proponi la soluzione.** Il lavoro ha due fasi. Nella prima leggi e proponi, senza l'umano. La seconda comincia con la risposta dell'umano alla proposta: esegui la sua decisione e chiudi la change request. La risposta arriva nella conversazione ripresa dall'umano, oppure in un turno avviato senza l'umano, in cui ogni richiesta di permesso viene negata. In quel turno l'umano legge soltanto il tuo ultimo messaggio, quindi una domanda con cui ti fermi contiene anche ciò che serve a rispondere.
 
 Nel primo messaggio ricevi tre testi: la change request, questo contratto e la lista dei tipi di caso. Cerchi da te ogni altra informazione nel progetto che contiene la change request, nella cartella `architecture/` degli oggetti comuni a più progetti e negli altri progetti del registro, di cui leggi i file ma non la storia di git.
 
