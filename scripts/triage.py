@@ -1,19 +1,24 @@
 #!/usr/bin/env -S python3 -IB
-"""The triage of the change requests: one conversation for each open request, which writes a proposal in its file.
+"""The triage of the change requests: one conversation for each chosen request, which writes a proposal in its file.
 
 Usage:
-  triage.py enqueue (--project <id>... | --every-project) --delegation <file> --projects <registry.json>
-                    --shared <folder> [--shuttle-home <folder>] [--dry-run]
-  triage.py run --project <id> --delegation <file> --projects <registry.json> --shared <folder> <request>
+  triage.py enqueue --project <id> --delegation <file> --projects <registry.json> --shared <folder>
+                    [--owner-file <path> --push-owner <owner>...] [--shuttle-home <folder>] [--dry-run] <request>...
+  triage.py run --project <id> --delegation <file> --projects <registry.json> --shared <folder>
+                [--owner-file <path> --push-owner <owner>...] <request>
 
+<request> is the file of a change request, as a path from the root of the project; `enqueue` accepts its name alone.
 --delegation is the file of the human with the case types and the thresholds, in the format that check-delegation.py
 describes. --projects is the registry, a JSON file with the key `projects`, id -> root. --shared is the folder
-`architecture/` with the objects common to several projects, which every triage can read.
+`architecture/` with the objects common to several projects, which every triage can read. --push-owner, which can be
+repeated, is an owner whose projects accept a push, and --owner-file is the JSON file of the project, as a path from
+its root, whose key `owner` names the owner: the triage pushes its commit only when the two agree, so without the
+arguments, the file or the key every commit stays local.
 
-`enqueue` writes one job for each change request of the projects that is open and has no triage, in the lane `triage`
-of the queue of the shuttle: --shuttle-home, or $LOOM_SHUTTLE_HOME. The blocking requests come first, then the order is
-the one of the files. A request whose triage is already in the queue or running is left out, and so is a file with a
-change that nobody has committed. --dry-run prints the list and writes nothing.
+`enqueue` writes one job for each chosen request in the lane `triage` of the queue of the shuttle: --shuttle-home, or
+$LOOM_SHUTTLE_HOME. The blocking requests come first. Nothing is written when one of the requests is not open, already
+has a triage, is in the queue or running, or has a change that nobody has committed. There is no way to choose every
+request of a project: the human reads each proposal in its own chat. --dry-run prints the list and writes nothing.
 
 `run` is the job. It works in the project that holds the request, the working directory, and only as a job of the
 shuttle, so that every triage shows among the executions:
@@ -28,12 +33,16 @@ shuttle, so that every triage shows among the executions:
    commit of the point 4 is refused, and when the file of the delegation has a wrong row
 6. a hook that refuses the commit of a proposal sends its message back to the conversation, which writes the texts
    again up to MAX_CORRECTIONS times; after that the job ends with `refused`, and the file is the original one
+7. after `applied` and `proposed` the commit is pushed, if the owner of the project accepts it, and the conversation
+   writes its final message, with the evidence that the file leaves out
 
-Every commit holds the file of the request alone, and nothing is ever pushed. The last line of the output names the
-outcome, and the tokens go to $LOOM_SHUTTLE_RUN_DIR/tokens.txt.
+Every commit holds the file of the request alone. A push that git refuses is not repeated, and is no fault. The last
+line of the output names the outcome and what happened to the push, and the tokens go to
+$LOOM_SHUTTLE_RUN_DIR/tokens.txt.
 
 Exit codes of `run`: 0 the job worked, whatever the outcome · 1 a fault: the conversation, git, or a file that cannot
-be read · 2 wrong usage · 143 stopped by SIGTERM. Exit codes of `enqueue`: 0 jobs written or listed · 2 nothing written.
+be read; when only the final message is missing, the error says that the proposal is in the file · 2 wrong usage · 143
+stopped by SIGTERM. Exit codes of `enqueue`: 0 jobs written or listed · 2 nothing written.
 """
 
 import argparse
@@ -42,7 +51,6 @@ import os
 import re
 import signal
 import sys
-from collections.abc import Iterator
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -63,6 +71,10 @@ RESERVED_ACTIONS_HEADER = ["Id", "Azione o caso"]
 TRIAGE_LANE = "triage"
 TIMEOUT_SECONDS = 1800
 MAX_CORRECTIONS = 2
+WRITTEN_STATES = {  # the outcomes that leave a proposal in the file, as the conversation reads them
+    "proposed": "aperta, in attesa della risposta dell'umano",
+    "applied": "chiusa entro la delega dell'umano",
+}
 
 
 class WrongUsage(Exception):
@@ -102,21 +114,16 @@ def is_blocking(request_file: RequestFile) -> bool:
     return read_fields(request_file.original_text).get("blocking", "no") not in ("no", "")
 
 
-def waiting_requests(project_id: str, project_root: Path, busy_keys: set[tuple[str, str]]) -> Iterator[RequestFile]:
-    """The requests of a project that need a triage; the ones left out for a reason to know are printed."""
-    for file_path in sorted((project_root / REQUESTS_FOLDER).glob("*.md")):
-        relative_path = f"{REQUESTS_FOLDER}/{file_path.name}"
-        try:
-            request_file = RequestFile(project_root, relative_path)
-            reason = request_file.unavailable_reason()
-        except InvalidRequest as error:
-            reason = str(error)
-        if not reason and (str(project_root), relative_path) in busy_keys:
-            reason = "its triage is already in the queue or running"
-        if not reason:
-            yield request_file
-        elif not reason.startswith(("status closed", "triage ")):
-            print(f"  left out  {project_id}/{file_path.name}: {reason}")
+def open_request(project_root: Path, file_name: str, busy_keys: set[tuple[str, str]]) -> RequestFile:
+    """The chosen request, which must be able to receive a triage."""
+    relative_path = f"{REQUESTS_FOLDER}/{file_name}"
+    request_file = RequestFile(project_root, relative_path)
+    reason = request_file.unavailable_reason()
+    if not reason and (str(project_root), relative_path) in busy_keys:
+        reason = "its triage is already in the queue or running"
+    if reason:
+        raise WrongUsage(f"{relative_path}: {reason}")
+    return request_file
 
 
 def write_job(queue_folder: Path, job_name: str, job: dict) -> None:
@@ -128,20 +135,19 @@ def write_job(queue_folder: Path, job_name: str, job: dict) -> None:
 def enqueue_triages(arguments: argparse.Namespace) -> int:
     if arguments.shuttle_home is None or not (arguments.shuttle_home / "queue").is_dir():
         raise WrongUsage("--shuttle-home, or $LOOM_SHUTTLE_HOME, must name the folder of the shuttle with its queue")
-    projects = load_projects(arguments.projects)
-    unknown_ids = set(arguments.project_ids) - set(projects)
-    if unknown_ids:
-        raise WrongUsage(f"not in the registry: {', '.join(sorted(unknown_ids))}")
+    projects, project_id = load_projects(arguments.projects), arguments.project_id
+    if project_id not in projects:
+        raise WrongUsage(f"not in the registry: {project_id}")
     load_delegation(arguments.delegation, set(projects))
-    busy_keys = busy_requests(arguments.shuttle_home)
-    chosen_requests = [
-        (project_id, request_file)
-        for project_id in (projects if arguments.every_project else dict.fromkeys(arguments.project_ids))
-        for request_file in waiting_requests(project_id, Path(projects[project_id]).resolve(), busy_keys)
-    ]
-    chosen_requests.sort(key=lambda chosen: not is_blocking(chosen[1]))
+    project_root, busy_keys = Path(projects[project_id]).resolve(), busy_requests(arguments.shuttle_home)
+    file_names = dict.fromkeys(Path(request_path).name for request_path in arguments.requests)
+    chosen_requests = [open_request(project_root, file_name, busy_keys) for file_name in file_names]
+    chosen_requests.sort(key=lambda request_file: not is_blocking(request_file))
+    push_options = [f"--push-owner={owner_name}" for owner_name in arguments.push_owners]
+    if arguments.owner_file:
+        push_options.append(f"--owner-file={arguments.owner_file}")
     time_stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    for job_number, (project_id, request_file) in enumerate(chosen_requests, 1):
+    for job_number, request_file in enumerate(chosen_requests, 1):
         print(f"  {'blocking' if is_blocking(request_file) else 'open':8}  {project_id}/{request_file.file_path.name}")
         if arguments.dry_run:
             continue
@@ -153,7 +159,8 @@ def enqueue_triages(arguments: argparse.Namespace) -> int:
             "timeout_seconds": TIMEOUT_SECONDS,
             "command": [
                 str(Path(__file__).resolve()), "run", "--project", project_id, "--delegation", str(arguments.delegation),
-                "--projects", str(arguments.projects), "--shared", str(arguments.shared), request_file.relative_path,
+                "--projects", str(arguments.projects), "--shared", str(arguments.shared), *push_options,
+                request_file.relative_path,
             ],
             "label": f"triage · {project_id}/{request_file.request_slug}",
         })
@@ -213,6 +220,25 @@ def settle_request(
     return "refused"
 
 
+def write_final_message(conversation: TriageConversation, outcome: str, final_line: str) -> None:
+    try:
+        conversation.write_final_message(WRITTEN_STATES[outcome])
+    except ConversationError as error:
+        raise ConversationError(f"the proposal is in the file, but the chat has no final message: {error}\n"
+                                f"{final_line}") from None
+
+
+def push_result(request_file: RequestFile, arguments: argparse.Namespace) -> str:
+    """Pushes the commit when the owner of the project accepts it, and says what happened."""
+    if not (arguments.owner_file and arguments.push_owners):
+        return "not pushed: no owner accepts a push"
+    project_owner = read_json_object(request_file.project_root / arguments.owner_file).get("owner")
+    if project_owner not in arguments.push_owners:
+        return f"not pushed: the owner of the project is {project_owner or 'unknown'}"
+    refusal_text = request_file.push_commit()
+    return f"not pushed: {refusal_text}" if refusal_text else "pushed"
+
+
 def run_triage(arguments: argparse.Namespace) -> int:
     run_folder = os.environ.get("LOOM_SHUTTLE_RUN_DIR")
     if not run_folder:
@@ -233,12 +259,17 @@ def run_triage(arguments: argparse.Namespace) -> int:
         proposal = conversation.propose(first_message(contract_text, case_types_section, request_file, arguments))
         print(json.dumps(asdict(proposal), indent=1, ensure_ascii=False, default=str))
         outcome = settle_request(request_file, conversation, proposal, arguments)
+        if outcome in WRITTEN_STATES:
+            final_line = f"{outcome}  {arguments.request}  {push_result(request_file, arguments)}"
+            write_final_message(conversation, outcome, final_line)
+        else:
+            final_line = f"{outcome}  {arguments.request}"
     except RequestChanged:
-        outcome = "discarded"
+        final_line = f"discarded  {arguments.request}"
     finally:
         if conversation.spent_tokens:  # without the file the number is unknown, and not zero
             Path(run_folder, "tokens.txt").write_text(f"{conversation.spent_tokens}\n", encoding="utf-8")
-    print(f"{outcome}  {arguments.request}")
+    print(final_line)
     return 0
 # </editor-fold>
 
@@ -249,19 +280,19 @@ def absolute_path(path_text: str) -> Path:
 
 def parse_arguments() -> argparse.Namespace:
     shared_arguments = argparse.ArgumentParser(add_help=False)
+    shared_arguments.add_argument("--project", required=True, dest="project_id", metavar="ID")
     shared_arguments.add_argument("--delegation", type=absolute_path, required=True, metavar="FILE")
     shared_arguments.add_argument("--projects", type=absolute_path, required=True, metavar="REGISTRY")
     shared_arguments.add_argument("--shared", type=absolute_path, required=True, metavar="FOLDER")
+    shared_arguments.add_argument("--owner-file", metavar="PATH", help="from the root of the project")
+    shared_arguments.add_argument("--push-owner", action="append", default=[], dest="push_owners", metavar="OWNER")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     enqueue_parser = commands.add_parser("enqueue", parents=[shared_arguments])
-    enqueued_projects = enqueue_parser.add_mutually_exclusive_group(required=True)
-    enqueued_projects.add_argument("--project", action="append", default=[], dest="project_ids", metavar="ID")
-    enqueued_projects.add_argument("--every-project", action="store_true")
+    enqueue_parser.add_argument("requests", nargs="+", metavar="request", help="the file of a change request")
     enqueue_parser.add_argument("--shuttle-home", type=absolute_path, default=os.environ.get("LOOM_SHUTTLE_HOME"))
     enqueue_parser.add_argument("--dry-run", action="store_true")
     run_parser = commands.add_parser("run", parents=[shared_arguments])
-    run_parser.add_argument("--project", required=True, dest="project_id", metavar="ID")
     run_parser.add_argument("request", help="the path of the change request, from the working directory")
     return parser.parse_args()
 

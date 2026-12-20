@@ -1,4 +1,7 @@
-"""The conversation that examines a change request: `claude -p`, which only reads and returns a proposal.
+"""The conversation that examines a change request: `claude -p`, which only reads.
+
+Its proposal has two outputs: an object with the texts of the file, and the last message of the chat. Each has a turn of
+its own, because a conversation that must return an object writes no message.
 
 Nothing that the conversation asks can write, also in a project whose settings allow commands that do:
 - the tools are Read, Grep, Glob and Bash, without MCP servers, and `dontAsk` denies every command that Claude Code does
@@ -22,7 +25,7 @@ from change_request import Proposal
 
 READING_TOOLS = "Read,Grep,Glob,Bash"
 USAGE_FIELDS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
-TEXT_FIELDS = ("solution", "reason", "difference", "missing_information")
+TEXT_FIELDS = ("summary", "solution", "new_texts")
 MEMORY_OF_FOLDERS = {"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1"}
 
 
@@ -60,8 +63,9 @@ class TriageConversation:
         self.session_id = str(uuid.uuid4())
         self.spent_tokens = 0
         self.project_root = project_root
+        self.schema_options = ["--json-schema", json.dumps(schema)]
         self.shared_options = [
-            "--output-format", "json", "--json-schema", json.dumps(schema), "--name", title,
+            "--output-format", "json", "--name", title,
             "--setting-sources", "user", "--strict-mcp-config", "--tools", READING_TOOLS,
             "--permission-mode", "dontAsk", "--permission-prompts", "none",
             "--add-dir", str(project_root), str(shared_folder),
@@ -70,20 +74,36 @@ class TriageConversation:
         ]
 
     def propose(self, first_message: str) -> Proposal:
-        return self.send_message(first_message, "--session-id")
+        return self.request_proposal(first_message, "--session-id")
 
     def correct_texts(self, refused_proposal: Proposal, refusal_text: str) -> Proposal:
         """The same proposal with the texts written again: the judgment cannot change after the proposal."""
-        corrected_proposal = self.send_message(
+        corrected_proposal = self.request_proposal(
             "Il repo ha rifiutato il commit della change request con la tua proposta. Il messaggio del controllo è "
             f"questo:\n\n```text\n{refusal_text}\n```\n\nCorreggi la forma dei testi che il controllo respinge e "
             "restituisci di nuovo l'intero oggetto. La soluzione, l'esito, il tipo di caso, la confidenza e le azioni "
             "riservate non cambiano.", "--resume")
-        new_texts = {field_name: getattr(corrected_proposal, field_name) for field_name in TEXT_FIELDS}
-        return replace(refused_proposal, **new_texts)
+        corrected_texts = {field_name: getattr(corrected_proposal, field_name) for field_name in TEXT_FIELDS}
+        return replace(refused_proposal, **corrected_texts)
 
-    def send_message(self, message_text: str, session_option: str) -> Proposal:
-        command = ["claude", "-p", session_option, self.session_id, *self.shared_options]
+    def write_final_message(self, request_state: str) -> None:
+        """The message that the human finds at the end of the chat, with what the file leaves out."""
+        result = self.send_message(
+            f"Il comando ha scritto la tua proposta nella change request, che ora è {request_state}. Scrivi il messaggio "
+            "finale della chat, con il contenuto che il contratto stabilisce. L'umano ha già letto il file: non "
+            "ripeterne il testo.", "--resume")
+        if not str(result.get("result") or "").strip():
+            raise ConversationError("the conversation wrote no final message")
+
+    def request_proposal(self, message_text: str, session_option: str) -> Proposal:
+        result = self.send_message(message_text, session_option, *self.schema_options)
+        if not isinstance(result.get("structured_output"), dict):
+            raise ConversationError(f"the conversation returned no proposal: {str(result.get('result'))[:500]}")
+        return read_proposal(result["structured_output"])
+
+    def send_message(self, message_text: str, session_option: str, *turn_options: str) -> dict:
+        """The result of one turn, with its tokens added to the spent ones."""
+        command = ["claude", "-p", session_option, self.session_id, *self.shared_options, *turn_options]
         try:
             completed = subprocess.run(command, input=message_text, text=True, capture_output=True,
                                        cwd=self.project_root, env={**os.environ, **MEMORY_OF_FOLDERS})
@@ -92,11 +112,10 @@ class TriageConversation:
         try:
             result = json.loads(completed.stdout, parse_float=Decimal)
             self.spent_tokens += sum(result["usage"].get(field_name) or 0 for field_name in USAGE_FIELDS)
-            output_fields = result.get("structured_output")
         except (ValueError, KeyError, TypeError, AttributeError):
             raise ConversationError(f"claude exited {completed.returncode} without a result: "
                                     f"{(completed.stderr or completed.stdout).strip()[-500:]}") from None
-        if completed.returncode != 0 or result.get("is_error") or not isinstance(output_fields, dict):
+        if completed.returncode != 0 or result.get("is_error"):
             raise ConversationError(f"the conversation ended with {result.get('subtype')}: "
                                     f"{str(result.get('result'))[:500]}")
-        return read_proposal(output_fields)
+        return result

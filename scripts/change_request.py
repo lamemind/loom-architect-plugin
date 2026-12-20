@@ -17,7 +17,9 @@ EMPTY_VALUE = "nessuna"
 LOCK_ATTEMPTS = 30
 LOCK_ERROR = re.compile(r"index\.lock|\.lock': File exists|cannot lock ref")
 GIT_ERROR = re.compile(r"^(fatal|error): ", re.MULTILINE)
-CODE_FENCE = re.compile(r"^\s*(```|~~~)")
+PUSH_TIMEOUT_SECONDS = 120
+PUSH_REFUSAL = re.compile(r"\[(remote )?rejected\]|^(fatal|error): ")
+CODE_FENCE = re.compile(r"^\s*(`{3,}(?=[^`]*$)|~{3,})(.*)$")
 HEADING_LINE = re.compile(r"^#{1,6} +(.+?)\s*#*$")
 
 
@@ -34,11 +36,10 @@ class Proposal:
     case_type: str
     outcome: str
     confidence: Decimal
+    summary: str
     solution: str
-    reason: str
-    difference: str
+    new_texts: str
     reserved_actions: tuple[str, ...]
-    missing_information: str
 
 
 # <editor-fold desc="The text">
@@ -74,22 +75,28 @@ def section_text(field_text: str) -> str:
     open_fence = ""
     for line in field_text.strip().split("\n"):
         fence_match = CODE_FENCE.match(line)
-        if fence_match and open_fence in ("", fence_match[1]):
-            open_fence = "" if open_fence else fence_match[1]
+        if fence_match and not open_fence:
+            open_fence = fence_match[1]
+        elif fence_match and fence_match[1].startswith(open_fence) and not fence_match[2].strip():
+            open_fence = ""  # a block in a longer fence can hold a text with its own blocks
         written_lines.append(line if open_fence else HEADING_LINE.sub(r"**\1**", line))
     return "\n".join(written_lines + ([open_fence] if open_fence else [])) or EMPTY_VALUE
 
 
 def proposal_section(proposal: Proposal, failure_reason: str = "") -> str:
+    """What the human needs to decide and to execute: the last message of the conversation holds the evidence."""
     reserved_actions = ", ".join(f"`{action_id}`" for action_id in proposal.reserved_actions) or EMPTY_VALUE
     paragraphs = [
         "## Proposal",
         f"**Esito**: `{proposal.outcome}`",
-        section_text(proposal.solution),
-        f"**Motivo**: {section_text(proposal.reason)}",
-        f"**Differenza dalla change request**: {section_text(proposal.difference)}",
+        f"**Sintesi**: {section_text(proposal.summary)}",
+        f"**Soluzione**:\n\n{section_text(proposal.solution)}",
+    ]
+    if proposal.new_texts.strip():
+        paragraphs.append(f"**Testi da scrivere**:\n\n{section_text(proposal.new_texts)}")
+    paragraphs += [
         f"**Azioni riservate all'umano**: {reserved_actions}",
-        f"**Informazioni mancanti**: {section_text(proposal.missing_information)}",
+        "**Evidenze, alternative e dubbi**: nell'ultimo messaggio del triage, nella conversazione `triage-session`",
     ]
     if failure_reason:
         paragraphs.append(f"**Applicazione non riuscita**: la delega ammetteva la soluzione, ma il commit è stato "
@@ -193,7 +200,20 @@ class RequestFile:
             raise InvalidRequest(f"git did not commit {self.relative_path}: {error_text}")
         return error_text
 
-    def run_git(self, *git_arguments: str) -> subprocess.CompletedProcess:
-        english_environment = {**os.environ, "LANGUAGE": "en"}  # for GIT_ERROR
-        return subprocess.run(["git", *git_arguments], cwd=self.project_root, env=english_environment, capture_output=True)
+    def push_commit(self) -> str:
+        """Pushes the current branch where git is configured to, never by force. Returns why git did not, else ''."""
+        try:
+            completed = self.run_git("push", "--quiet", timeout=PUSH_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            return f"no answer in {PUSH_TIMEOUT_SECONDS} seconds"
+        if completed.returncode == 0:
+            return ""
+        error_lines = completed.stderr.decode("utf-8", "replace").strip().splitlines() or ["git gave no reason"]
+        return next((line for line in error_lines if PUSH_REFUSAL.search(line.strip())), error_lines[-1]).strip()
+
+    def run_git(self, *git_arguments: str, timeout: int | None = None) -> subprocess.CompletedProcess:
+        # English for GIT_ERROR, and no prompt: nobody is there to write a password.
+        git_environment = {**os.environ, "LANGUAGE": "en", "GIT_TERMINAL_PROMPT": "0"}
+        return subprocess.run(["git", *git_arguments], cwd=self.project_root, env=git_environment, capture_output=True,
+                              timeout=timeout)
 # </editor-fold>
