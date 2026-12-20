@@ -17,15 +17,15 @@ from its root, whose key `owner` names the owner: the triage pushes its commit o
 arguments, the file or the key every commit stays local.
 
 `enqueue` writes one job for each request in the lane `triage` of the queue of the shuttle: --shuttle-home, or
-$LOOM_SHUTTLE_HOME. The blocking requests come first. A request can receive a triage when it is open, has none, is
-neither in the queue nor running, and has no change that nobody has committed. With named requests nothing is written
+$LOOM_SHUTTLE_HOME. The blocking requests come first. A request can receive a triage when its status is `open`, so that
+it has none, when it is neither in the queue nor running, and when it has no change that nobody has committed. With named requests nothing is written
 when one of them cannot receive it. --every-open takes every request of the project that can, and prints the open ones
 that it leaves out. --dry-run prints the list and writes nothing.
 
 `run` is the job. It works in the project that holds the request, the working directory, and only as a job of the
 shuttle, so that every triage shows among the executions:
 
-1. a request that is no longer open, or already has a triage, ends the job: `skipped`
+1. a request whose status is no longer `open` ends the job: `skipped`
 2. a conversation that can only read (triage_conversation.py) receives the contract of the triage, the section of the
    case types and the request. It writes its examination in the chat, with the evidence and the doubts, and only then
    returns the proposal, so that an error that it finds is corrected before the file exists. Its id is chosen here, for
@@ -33,7 +33,7 @@ shuttle, so that every triage shows among the executions:
 3. when somebody closed or changed the request in the meantime the proposal is dropped: `discarded`
 4. when the delegation allows the solution the request is closed, with the row that allows it: `applied`. The only
    outcome that the delegation can allow is `archive`, which needs no other change
-5. otherwise the proposal waits for the human: `proposed`. The same happens, with the reason in the proposal, when the
+5. otherwise the proposal waits for the human, with the status `proposed`: `proposed`. The same happens, with the reason in the proposal, when the
    commit of the point 4 is refused, and when the file of the delegation has a wrong row
 6. a hook that refuses the commit of a proposal sends its message back to the conversation, which writes the texts
    again up to MAX_CORRECTIONS times; after that the job ends with `refused`, and the file is the original one
@@ -140,12 +140,12 @@ def every_open_request(project_root: Path, busy_keys: set[tuple[str, str]]) -> l
         try:
             request_file = RequestFile(project_root, f"{REQUESTS_FOLDER}/{file_path.name}")
             reason = unavailable_reason(request_file, busy_keys)
-            is_settled = read_fields(request_file.original_text).get("status") == "closed"
+            is_open = read_fields(request_file.original_text).get("status") == "open"
         except InvalidRequest as error:
-            reason, is_settled = str(error), False
+            reason, is_open = str(error), True
         if not reason:
             request_files.append(request_file)
-        elif not is_settled:
+        elif is_open:
             print(f"  left out  {file_path.name}: {reason}")
     return request_files
 

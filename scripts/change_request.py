@@ -110,9 +110,8 @@ def add_proposal(request_text: str, section: str) -> str:
     return f"{before_text.rstrip()}\n\n{section}\n{outcome_heading}{after_text}"
 
 
-def triage_fields(proposal: Proposal, triage_status: str, session_id: str) -> dict[str, str]:
+def triage_fields(proposal: Proposal, session_id: str) -> dict[str, str]:
     return {
-        "triage-status": triage_status,
         "triage-case-type": proposal.case_type,
         "triage-confidence": format(proposal.confidence, "f"),
         "triage-session": session_id,
@@ -120,14 +119,14 @@ def triage_fields(proposal: Proposal, triage_status: str, session_id: str) -> di
 
 
 def proposed_text(request_text: str, proposal: Proposal, session_id: str, failure_reason: str = "") -> str:
-    """The change request, still open, with the solution that waits for the human."""
-    with_fields = write_fields(request_text, triage_fields(proposal, "proposed", session_id))
+    """The change request with the solution that waits for the human."""
+    with_fields = write_fields(request_text, {"status": "proposed", **triage_fields(proposal, session_id)})
     return add_proposal(with_fields, proposal_section(proposal, failure_reason))
 
 
 def applied_text(request_text: str, proposal: Proposal, session_id: str, delegation_row: str, delegation_name: str) -> str:
     """The change request closed by the triage, which a row of the delegation allows."""
-    closed_fields = {"status": "closed", "decided-by": "delegate", **triage_fields(proposal, "applied", session_id)}
+    closed_fields = {"status": "closed", "decided-by": "delegate", **triage_fields(proposal, session_id)}
     with_proposal = add_proposal(write_fields(request_text, closed_fields), proposal_section(proposal))
     return (f"{with_proposal.rstrip()}\n\n{OUTCOME_HEADING}\n\n"
             f"Il triage ha chiuso la change request entro la delega dell'umano, senza altre modifiche. La soluzione è "
@@ -164,11 +163,9 @@ class RequestFile:
         """Why a triage cannot start on the file; empty when it can."""
         if not self.original_text:
             return "the file does not exist"
-        fields = read_fields(self.original_text)
-        if fields.get("status") != "open":
-            return f"status {fields.get('status')}"
-        if fields.get("triage-status"):
-            return f"triage {fields['triage-status']}"
+        status = read_fields(self.original_text).get("status")
+        if status != "open":
+            return f"status {status}"
         if self.original_text != self.committed_text():
             return "its text is not committed yet"
         return ""

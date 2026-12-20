@@ -50,7 +50,7 @@ loom-architect-plugin/scripts/triage.py enqueue --project <id> --delegation <del
 
 Il comando scrive nella coda dello shuttle, nella lane `triage`, un job per ogni change request, e ogni job avvia una conversazione propria. Con `--dry-run` il comando stampa l'elenco e non scrive niente.
 
-Una change request può ricevere un triage quando è aperta, non ne ha già uno, nemmeno in coda o in corso, e non ha modifiche non committate.
+Una change request può ricevere un triage quando il suo `status` vale `open`, quindi non ne ha già uno, quando non ne ha uno in coda o in corso, e quando non ha modifiche non committate.
 
 - **`<change-request>...`** indica le change request con il path o con il solo nome del file. Quando una di loro non può ricevere un triage, il comando si ferma senza scrivere nessun job
 - **`--every-open`** comprende tutte le change request del progetto che possono ricevere un triage. Il comando stampa le change request aperte che esclude, con il motivo
@@ -71,9 +71,9 @@ L'ultima riga dell'output del job riporta l'esito:
 
 | Esito | Significato |
 | --- | --- |
-| `proposed` | la proposta è nella change request, che resta aperta e aspetta la risposta dell'umano |
+| `proposed` | la proposta è nella change request, che riceve lo `status` `proposed` e aspetta la risposta dell'umano |
 | `applied` | la delega ammetteva la soluzione, e la change request è chiusa con `decided-by: delegate` |
-| `skipped` | la change request non era più aperta, aveva già un triage oppure aveva modifiche non committate |
+| `skipped` | lo `status` della change request non valeva più `open`, oppure il file aveva modifiche non committate |
 | `discarded` | un'altra session ha modificato la change request durante il triage, e la proposta è stata scartata |
 | `refused` | un hook ha rifiutato il commit anche dopo due correzioni del testo, e il file è quello di prima |
 
