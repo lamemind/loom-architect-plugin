@@ -45,7 +45,7 @@ Exit code: **0** indice installato o già aggiornato · **1** il progetto non è
 ```bash
 loom-architect-plugin/scripts/triage.py enqueue --project <id> --delegation <delegation-file> \
   --projects <registry.json> --shared <architecture-folder> --shuttle-home <shuttle-folder> \
-  [--owner-file <path> --push-owner <owner>...] [--dry-run] (<change-request>... | --every-open)
+  [--dry-run] (<change-request>... | --every-open)
 ```
 
 Il comando scrive nella coda dello shuttle, nella lane `triage`, un job per ogni change request, e ogni job avvia una conversazione propria. Con `--dry-run` il comando stampa l'elenco e non scrive niente.
@@ -58,7 +58,6 @@ Una change request può ricevere un triage quando il suo `status` vale `open`, q
 - **`--delegation`** è il file della delega, descritto nella sezione seguente
 - **`--projects`** è il registro dei progetti, un file JSON con la chiave `projects`. Ogni triage può leggere i file di tutti i progetti del registro, ma non la loro storia di git
 - **`--shared`** è la cartella `architecture/` con gli oggetti comuni a più progetti
-- **`--push-owner`** è un owner che ammette il push, e può essere ripetuto. **`--owner-file`** è il file JSON del progetto, con il path a partire dalla root, la cui chiave `owner` nomina l'owner. Il triage pubblica il proprio commit solo quando i due valori coincidono. Senza gli argomenti, il file o la chiave il commit resta in locale
 - **`--shuttle-home`** è la cartella di stato dello shuttle. Senza l'argomento vale la variabile `LOOM_SHUTTLE_HOME`
 
 **Ogni job contiene il path assoluto dello script che lo ha accodato**, quindi i triage usano il contratto della stessa versione del plugin.
@@ -77,7 +76,7 @@ L'ultima riga dell'output del job riporta l'esito:
 | `discarded` | un'altra session ha modificato la change request durante il triage, e la proposta è stata scartata |
 | `refused` | un hook ha rifiutato il commit anche dopo due correzioni del testo, e il file è quello di prima |
 
-Dopo `proposed` e `applied` la riga riporta anche se il commit è stato pubblicato. Un push rifiutato non viene forzato né ripetuto, e il job non fallisce. Il push pubblica anche gli altri commit locali del branch.
+Dopo `proposed` e `applied` il comando esegue il push in ogni progetto, e la riga riporta se il commit è stato pubblicato. Un push rifiutato non viene forzato né ripetuto, e il job non fallisce, anche quando il progetto non ha un remote raggiungibile. Il push pubblica anche gli altri commit locali del branch.
 
 Ogni commit contiene il solo file della change request. Dopo `discarded`, `refused` o un guasto la change request può essere accodata di nuovo.
 
@@ -87,9 +86,8 @@ Una change request con lo `status` `proposed` aspetta la risposta dell'umano. L'
 
 ```bash
 loom-architect-plugin/scripts/triage.py answer --project <id> --projects <registry.json> --shuttle-home <shuttle-folder> \
-  --decision approve|reject [--permission-mode <mode>] [--owner-file <path> --push-owner <owner>...] <change-request>
-loom-architect-plugin/scripts/triage.py close --project <id> --projects <registry.json> --decision approve|leave \
-  [--owner-file <path> --push-owner <owner>...] <change-request>
+  --decision approve|reject [--permission-mode <mode>] <change-request>
+loom-architect-plugin/scripts/triage.py close --project <id> --projects <registry.json> --decision approve|leave <change-request>
 ```
 
 - **`answer`** scrive nella lane `triage` il job che inoltra la decisione alla conversazione di triage. Con `approve` il job invia il messaggio di approvazione del contratto, e con `reject` il job chiede una soluzione diversa. Il nome del job precede i nomi dei triage, quindi la lane lo lancia per primo. Il job esegue `triage.py run-answer`, che riprende la conversazione per un turno con il permission mode del progetto, `--permission-mode`, e nega ogni richiesta di permesso. `bypassPermissions` non è ammesso

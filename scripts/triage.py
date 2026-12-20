@@ -3,30 +3,24 @@
 
 Usage:
   triage.py enqueue --project <id> --delegation <file> --projects <registry.json> --shared <folder>
-                    [--owner-file <path> --push-owner <owner>...] [--shuttle-home <folder>] [--dry-run]
+                    [--shuttle-home <folder>] [--dry-run]
                     (<request>... | --every-open)
-  triage.py run --project <id> --delegation <file> --projects <registry.json> --shared <folder>
-                [--owner-file <path> --push-owner <owner>...] <request>
+  triage.py run --project <id> --delegation <file> --projects <registry.json> --shared <folder> <request>
   triage.py answer --project <id> --projects <registry.json> --decision approve|reject [--permission-mode <mode>]
-                   [--owner-file <path> --push-owner <owner>...] [--shuttle-home <folder>] <request>
-  triage.py run-answer --decision approve|reject [--permission-mode <mode>] [--owner-file <path> --push-owner <owner>...]
-                       <request>
-  triage.py close --project <id> --projects <registry.json> --decision approve|leave
-                  [--owner-file <path> --push-owner <owner>...] <request>
+                   [--shuttle-home <folder>] <request>
+  triage.py run-answer --decision approve|reject [--permission-mode <mode>] <request>
+  triage.py close --project <id> --projects <registry.json> --decision approve|leave <request>
 
 <request> is the file of a change request, as a path from the root of the project; `enqueue` accepts its name alone.
 --delegation is the file of the human with the case types and the thresholds, in the format that check-delegation.py
 describes. --projects is the registry, a JSON file with the key `projects`, id -> root: every triage can read the files
-of all of them. --shared is the folder `architecture/` with the objects common to several projects. --push-owner, which
-can be repeated, is an owner whose projects accept a push, and --owner-file is the JSON file of the project, as a path
-from its root, whose key `owner` names the owner: the triage pushes its commit only when the two agree, so without the
-arguments, the file or the key every commit stays local.
+of all of them. --shared is the folder `architecture/` with the objects common to several projects.
 
 `enqueue` writes one job for each request in the lane `triage` of the queue of the shuttle: --shuttle-home, or
 $LOOM_SHUTTLE_HOME. The blocking requests come first. A request can receive a triage when its status is `open`, so that
-it has none, when it is neither in the queue nor running, and when it has no change that nobody has committed. With named requests nothing is written
-when one of them cannot receive it. --every-open takes every request of the project that can, and prints the open ones
-that it leaves out. --dry-run prints the list and writes nothing.
+it has none, when it is neither in the queue nor running, and when it has no change that nobody has committed. With
+named requests nothing is written when one of them cannot receive it. --every-open takes every request of the project
+that can, and prints the open ones that it leaves out. --dry-run prints the list and writes nothing.
 
 `run` is the job. It works in the project that holds the request, the working directory, and only as a job of the
 shuttle, so that every triage shows among the executions:
@@ -43,9 +37,10 @@ shuttle, so that every triage shows among the executions:
    commit of the point 4 is refused, and when the file of the delegation has a wrong row
 6. a hook that refuses the commit of a proposal sends its message back to the conversation, which writes the texts
    again up to MAX_CORRECTIONS times; after that the job ends with `refused`, and the file is the original one
-7. after `applied` and `proposed` the commit is pushed, if the owner of the project accepts it
+7. after `applied` and `proposed` the commit is pushed, in every project, as the versioning rules of the human prescribe
 
-Every commit holds the file of the request alone. A push that git refuses is not repeated, and is no fault. The last
+Every commit holds the file of the request alone. A push that git refuses, or a project without a remote that git
+reaches, is no fault, and the push is not repeated. The last
 line of the output names the outcome and what happened to the push, and the tokens go to
 $LOOM_SHUTTLE_RUN_DIR/tokens.txt.
 
@@ -213,11 +208,6 @@ def project_root_of(arguments: argparse.Namespace) -> Path:
     return Path(projects[arguments.project_id]).resolve()
 
 
-def push_options_of(arguments: argparse.Namespace) -> list[str]:
-    push_options = [f"--push-owner={owner_name}" for owner_name in arguments.push_owners]
-    return push_options + ([f"--owner-file={arguments.owner_file}"] if arguments.owner_file else [])
-
-
 def enqueue_triages(arguments: argparse.Namespace) -> int:
     check_shuttle_home(arguments)
     project_id, project_root = arguments.project_id, project_root_of(arguments)
@@ -228,7 +218,6 @@ def enqueue_triages(arguments: argparse.Namespace) -> int:
     chosen_requests = (every_open_request(project_root, busy_keys) if arguments.every_open
                        else named_requests(project_root, arguments.requests, busy_keys))
     chosen_requests.sort(key=lambda request_file: not is_blocking(request_file))
-    push_options = push_options_of(arguments)
     time_stamp = utc_stamp()
     for job_number, request_file in enumerate(chosen_requests, 1):
         print(f"  {'blocking' if is_blocking(request_file) else 'open':8}  {project_id}/{request_file.file_path.name}")
@@ -242,7 +231,7 @@ def enqueue_triages(arguments: argparse.Namespace) -> int:
             "timeout_seconds": TIMEOUT_SECONDS,
             "command": [
                 str(Path(__file__).resolve()), "run", "--project", project_id, "--delegation", str(arguments.delegation),
-                "--projects", str(arguments.projects), "--shared", str(arguments.shared), *push_options,
+                "--projects", str(arguments.projects), "--shared", str(arguments.shared),
                 request_file.relative_path,
             ],
             "label": f"triage · {project_id}/{request_file.request_slug}",
@@ -310,13 +299,9 @@ def settle_request(
     return "refused"
 
 
-def push_result(request_file: RequestFile, arguments: argparse.Namespace) -> str:
-    """Pushes the commit when the owner of the project accepts it, and says what happened."""
-    if not (arguments.owner_file and arguments.push_owners):
-        return "not pushed: no owner accepts a push"
-    project_owner = read_json_object(request_file.project_root / arguments.owner_file).get("owner")
-    if project_owner not in arguments.push_owners:
-        return f"not pushed: the owner of the project is {project_owner or 'unknown'}"
+def push_result(request_file: RequestFile) -> str:
+    """Pushes the commits of the branch, and says what happened: a project without a remote, or that git cannot reach, is
+    no fault."""
     refusal_text = request_file.push_commit()
     return f"not pushed: {refusal_text}" if refusal_text else "pushed"
 
@@ -346,7 +331,7 @@ def run_triage(arguments: argparse.Namespace) -> int:
         outcome = settle_request(request_file, conversation, proposal, arguments)
         final_line = f"{outcome}  {arguments.request}"
         if outcome != "refused":
-            final_line += f"  {push_result(request_file, arguments)}"
+            final_line += f"  {push_result(request_file)}"
     except RequestChanged:
         final_line = f"discarded  {arguments.request}"
     finally:
@@ -379,7 +364,7 @@ def enqueue_answer(arguments: argparse.Namespace) -> int:
         "timeout_seconds": TIMEOUT_SECONDS,
         "command": [
             str(Path(__file__).resolve()), "run-answer", "--decision", arguments.decision,
-            "--permission-mode", arguments.permission_mode, *push_options_of(arguments), request_file.relative_path,
+            "--permission-mode", arguments.permission_mode, request_file.relative_path,
         ],
         "label": f"risposta al triage · {arguments.project_id}/{request_file.request_slug}",
     })
@@ -404,7 +389,7 @@ def run_answer(arguments: argparse.Namespace) -> int:
     print(str(turn.checked_result().get("result") or "").strip())
     current_text = request_file.read_text()
     is_closed = bool(current_text) and read_fields(current_text).get("status") == "closed"
-    print(f"{'closed' if is_closed else 'waiting'}  {arguments.request}  {push_result(request_file, arguments)}")
+    print(f"{'closed' if is_closed else 'waiting'}  {arguments.request}  {push_result(request_file)}")
     return 0
 
 
@@ -421,7 +406,7 @@ def close_request(arguments: argparse.Namespace) -> int:
     if refusal_text:
         print(f"commit refused:\n{refusal_text}\nrefused  {request_file.relative_path}")
         return 1
-    print(f"closed  {request_file.relative_path}  {push_result(request_file, arguments)}")
+    print(f"closed  {request_file.relative_path}  {push_result(request_file)}")
     return 0
 # </editor-fold>
 
@@ -431,10 +416,7 @@ def absolute_path(path_text: str) -> Path:
 
 
 def parse_arguments() -> argparse.Namespace:
-    push_arguments = argparse.ArgumentParser(add_help=False)
-    push_arguments.add_argument("--owner-file", metavar="PATH", help="from the root of the project")
-    push_arguments.add_argument("--push-owner", action="append", default=[], dest="push_owners", metavar="OWNER")
-    registry_arguments = argparse.ArgumentParser(add_help=False, parents=[push_arguments])
+    registry_arguments = argparse.ArgumentParser(add_help=False)
     registry_arguments.add_argument("--project", required=True, dest="project_id", metavar="ID")
     registry_arguments.add_argument("--projects", type=absolute_path, required=True, metavar="REGISTRY")
     triage_arguments = argparse.ArgumentParser(add_help=False, parents=[registry_arguments])
@@ -456,7 +438,7 @@ def parse_arguments() -> argparse.Namespace:
     run_parser.add_argument("request", help="the path of the change request, from the working directory")
     answer_parser = commands.add_parser("answer", parents=[registry_arguments, queue_arguments, answer_arguments])
     answer_parser.add_argument("request", help=request_help)
-    run_answer_parser = commands.add_parser("run-answer", parents=[push_arguments, answer_arguments])
+    run_answer_parser = commands.add_parser("run-answer", parents=[answer_arguments])
     run_answer_parser.add_argument("request", help="the path of the change request, from the working directory")
     close_parser = commands.add_parser("close", parents=[registry_arguments])
     close_parser.add_argument("--decision", required=True, choices=list(CLOSINGS))

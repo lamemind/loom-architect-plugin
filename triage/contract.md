@@ -42,7 +42,7 @@ Una soluzione che comprende una di queste azioni, o che riguarda uno di questi c
 | --- | --- |
 | `architecture-decision` | una decision architetturale di alto livello, un ADR, il testo di un oggetto di `architecture/` |
 | `publication` | una pubblicazione |
-| `push` | un push nel repo di un cliente, un push forzato o un push che avvia un deploy |
+| `push` | un push forzato o un push che avvia un deploy |
 | `deletion` | una cancellazione |
 | `database-write` | una scrittura su un database |
 | `client-repository` | una modifica nel repo di un cliente, esclusa la chiusura della change request |
@@ -101,7 +101,7 @@ Poi esegui:
 - **soltanto la soluzione decisa.** L'approvazione comprende le azioni riservate che la proposta nomina. Una pubblicazione, una cancellazione o un'altra azione riservata che la proposta non nomina richiede una domanda all'umano
 - **un oggetto di `architecture/`** viene scritto con la skill `loom-architect:write-object`. L'approvazione vale come la direttiva esplicita che `architecture/INDEX.md` richiede, per il solo oggetto proposto
 - **una task** viene creata con lo strumento che il progetto usa per creare le task
-- **le modifiche** ricevono un commit che contiene solo i loro file, distinto da quello che chiude la change request. Il push segue le regole dell'umano, che nel repo di un cliente richiedono una sua richiesta
+- **le modifiche** ricevono un commit che contiene solo i loro file, distinto da quello che chiude la change request. Il push segue ogni commit, come prescrivono le regole dell'umano
 - **un'azione negata o fallita** non viene sostituita con un'altra strada: la change request resta aperta, e riporti all'umano che cosa hai eseguito e che cosa manca
 
 Alla fine chiudi la change request con la skill `write-change-request`, con `decided-by: human` e con il field `triage-review`. Il valore `approved` richiede il messaggio di approvazione e una soluzione eseguita uguale a quella proposta: se la verifica ha cambiato la soluzione, vale `corrected` anche dopo quel messaggio.
