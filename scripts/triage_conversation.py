@@ -1,0 +1,102 @@
+"""The conversation that examines a change request: `claude -p`, which only reads and returns a proposal.
+
+Nothing that the conversation asks can write, also in a project whose settings allow commands that do:
+- the tools are Read, Grep, Glob and Bash, without MCP servers, and `dontAsk` denies every command that Claude Code does
+  not know as a read
+- the settings of the project are left out, because an allow rule of theirs would win over that. Its CLAUDE.md comes
+  back as the one of an additional folder
+
+The options hold for the first phase alone: whoever resumes the conversation to answer gives it its own.
+"""
+
+import json
+import os
+import subprocess
+import uuid
+from collections.abc import Sequence
+from dataclasses import replace
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+from change_request import Proposal
+
+READING_TOOLS = "Read,Grep,Glob,Bash"
+USAGE_FIELDS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+TEXT_FIELDS = ("solution", "reason", "difference", "missing_information")
+MEMORY_OF_FOLDERS = {"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1"}
+
+
+class ConversationError(Exception):
+    """The conversation gave no proposal."""
+
+
+def output_schema(case_types: Sequence[str], known_outcomes: Sequence[str], reserved_actions: Sequence[str]) -> dict:
+    """The JSON schema of the output that the contract describes."""
+    fields = {
+        "case_type": {"enum": list(case_types)},
+        "outcome": {"enum": list(known_outcomes)},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        "reserved_actions": {"type": "array", "items": {"enum": list(reserved_actions)}},
+        **{field_name: {"type": "string"} for field_name in TEXT_FIELDS},
+    }
+    return {"type": "object", "additionalProperties": False, "required": list(fields), "properties": fields}
+
+
+def read_proposal(output_fields: dict) -> Proposal:
+    try:
+        return Proposal(
+            case_type=output_fields["case_type"],
+            outcome=output_fields["outcome"],
+            confidence=Decimal(str(output_fields["confidence"])),
+            reserved_actions=tuple(dict.fromkeys(output_fields["reserved_actions"])),
+            **{field_name: output_fields[field_name] for field_name in TEXT_FIELDS},
+        )
+    except (KeyError, TypeError, InvalidOperation) as error:
+        raise ConversationError(f"the output is not a proposal: {error!r}") from None
+
+
+class TriageConversation:
+    def __init__(self, project_root: Path, shared_folder: Path, delegation_path: Path, title: str, schema: dict):
+        self.session_id = str(uuid.uuid4())
+        self.spent_tokens = 0
+        self.project_root = project_root
+        self.shared_options = [
+            "--output-format", "json", "--json-schema", json.dumps(schema), "--name", title,
+            "--setting-sources", "user", "--strict-mcp-config", "--tools", READING_TOOLS,
+            "--permission-mode", "dontAsk", "--permission-prompts", "none",
+            "--add-dir", str(project_root), str(shared_folder),
+            # The triage declares its confidence without knowing the thresholds.
+            "--disallowedTools", f"Read(/{delegation_path})", f"Bash(*{delegation_path.name}*)",
+        ]
+
+    def propose(self, first_message: str) -> Proposal:
+        return self.send_message(first_message, "--session-id")
+
+    def correct_texts(self, refused_proposal: Proposal, refusal_text: str) -> Proposal:
+        """The same proposal with the texts written again: the judgment cannot change after the proposal."""
+        corrected_proposal = self.send_message(
+            "Il repo ha rifiutato il commit della change request con la tua proposta. Il messaggio del controllo è "
+            f"questo:\n\n```text\n{refusal_text}\n```\n\nCorreggi la forma dei testi che il controllo respinge e "
+            "restituisci di nuovo l'intero oggetto. La soluzione, l'esito, il tipo di caso, la confidenza e le azioni "
+            "riservate non cambiano.", "--resume")
+        new_texts = {field_name: getattr(corrected_proposal, field_name) for field_name in TEXT_FIELDS}
+        return replace(refused_proposal, **new_texts)
+
+    def send_message(self, message_text: str, session_option: str) -> Proposal:
+        command = ["claude", "-p", session_option, self.session_id, *self.shared_options]
+        try:
+            completed = subprocess.run(command, input=message_text, text=True, capture_output=True,
+                                       cwd=self.project_root, env={**os.environ, **MEMORY_OF_FOLDERS})
+        except OSError as error:
+            raise ConversationError(f"claude did not start: {error}") from None
+        try:
+            result = json.loads(completed.stdout, parse_float=Decimal)
+            self.spent_tokens += sum(result["usage"].get(field_name) or 0 for field_name in USAGE_FIELDS)
+            output_fields = result.get("structured_output")
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise ConversationError(f"claude exited {completed.returncode} without a result: "
+                                    f"{(completed.stderr or completed.stdout).strip()[-500:]}") from None
+        if completed.returncode != 0 or result.get("is_error") or not isinstance(output_fields, dict):
+            raise ConversationError(f"the conversation ended with {result.get('subtype')}: "
+                                    f"{str(result.get('result'))[:500]}")
+        return read_proposal(output_fields)

@@ -19,6 +19,7 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **il template dell'indice**, `templates/INDEX.md`, con il contratto della cartella, gli otto tipi di oggetto e il criterio con cui una decision diventa un ADR
 - **lo script `scripts/install-index.sh`**, che installa l'indice in un progetto
 - **il contratto del triage**, `triage/contract.md`, che la conversazione di triage di una change request riceve nel primo messaggio: come esamina la change request, gli esiti ammessi, le azioni riservate all'umano, l'output, e come esegue la risposta dell'umano
+- **lo script `scripts/triage.py`**, che accoda un triage per ogni change request aperta, avvia la conversazione e ne scrive la proposta nella change request
 - **lo script `scripts/check-delegation.py`**, che confronta la soluzione di un triage con la delega dell'umano
 
 Il formato di una change request non appartiene a questo plugin: si trova nel plugin `loom-feedback`.
@@ -38,6 +39,36 @@ Lo script scrive `architecture/INDEX.md` e ne aggiunge l'import al `CLAUDE.md` d
 - **un file ignorato da git** viene scritto comunque, con una riga `warning:` nell'output
 
 Exit code: **0** indice installato o già aggiornato · **1** il progetto non è pronto, e nessun file è cambiato · **2** argomenti non validi.
+
+## Il triage delle change request
+
+```bash
+loom-architect-plugin/scripts/triage.py enqueue --project <id> --delegation <delegation-file> \
+  --projects <registry.json> --shared <architecture-folder> --shuttle-home <shuttle-folder> [--dry-run]
+```
+
+Il comando scrive nella coda dello shuttle, nella lane `triage`, un job per ogni change request del progetto che è aperta e non ha ancora un triage. `--project` può essere ripetuto, e `--every-project` comprende tutti i progetti del registro. Con `--dry-run` il comando stampa l'elenco e non scrive niente. Restano esclusi un file con modifiche non committate e una change request il cui triage è già in coda o in corso.
+
+- **`--delegation`** è il file della delega, descritto nella sezione seguente
+- **`--projects`** è il registro dei progetti, un file JSON con la chiave `projects`
+- **`--shared`** è la cartella `architecture/` con gli oggetti comuni a più progetti, che ogni triage può leggere
+- **`--shuttle-home`** è la cartella di stato dello shuttle. Senza l'argomento vale la variabile `LOOM_SHUTTLE_HOME`
+
+**Ogni job contiene il path assoluto dello script che lo ha accodato**, quindi i triage usano il contratto della stessa versione del plugin.
+
+Il job esegue `triage.py run`, che avvia una conversazione nel progetto della change request. La conversazione legge soltanto: non ha server MCP, ogni comando che modifica qualcosa viene negato, e le regole `allow` dei settings del progetto non valgono. Il `CLAUDE.md` del progetto resta nel suo contesto. L'ultima riga dell'output riporta l'esito:
+
+| Esito | Significato |
+| --- | --- |
+| `proposed` | la proposta è nella change request, che resta aperta e aspetta la risposta dell'umano |
+| `applied` | la delega ammetteva la soluzione, e la change request è chiusa con `decided-by: delegate` |
+| `skipped` | la change request non era più aperta, aveva già un triage oppure aveva modifiche non committate |
+| `discarded` | un'altra session ha modificato la change request durante il triage, e la proposta è stata scartata |
+| `refused` | un hook ha rifiutato il commit anche dopo due correzioni del testo, e il file è quello di prima |
+
+Ogni commit contiene il solo file della change request, e lo script non esegue mai un push. Una change request senza proposta viene accodata di nuovo dall'esecuzione successiva di `enqueue`. Per rispondere a una proposta l'umano riprende la conversazione, il cui id si trova nel field `triage-session`.
+
+Exit code di `enqueue`: **0** job scritti o elencati · **2** argomenti, registro o delega non validi. Exit code di `run`: **0** il job ha lavorato, con qualunque esito · **1** un guasto della conversazione o di git · **2** argomenti non validi · **143** job interrotto.
 
 ## La delega del triage
 

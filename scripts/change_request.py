@@ -1,0 +1,199 @@
+"""The file of a change request: its front matter, the proposal of the triage and the closure under the delegation.
+
+The format belongs to the plugin that describes the change requests. The bold labels stay in Italian in every project.
+"""
+
+import os
+import re
+import subprocess
+import time
+from dataclasses import dataclass
+from decimal import Decimal
+from pathlib import Path
+
+REQUESTS_FOLDER = "architecture/change-requests"
+OUTCOME_HEADING = "## Outcome"
+EMPTY_VALUE = "nessuna"
+LOCK_ATTEMPTS = 30
+LOCK_ERROR = re.compile(r"index\.lock|\.lock': File exists|cannot lock ref")
+GIT_ERROR = re.compile(r"^(fatal|error): ", re.MULTILINE)
+CODE_FENCE = re.compile(r"^\s*(```|~~~)")
+HEADING_LINE = re.compile(r"^#{1,6} +(.+?)\s*#*$")
+
+
+class InvalidRequest(Exception):
+    """The file is not a change request, or git cannot record it."""
+
+
+class RequestChanged(Exception):
+    """Somebody else closed or changed the change request after the triage had read it."""
+
+
+@dataclass(frozen=True)
+class Proposal:
+    case_type: str
+    outcome: str
+    confidence: Decimal
+    solution: str
+    reason: str
+    difference: str
+    reserved_actions: tuple[str, ...]
+    missing_information: str
+
+
+# <editor-fold desc="The text">
+def split_front_matter(request_text: str) -> tuple[list[str], str]:
+    """The lines of the front matter, without the two marks, and the rest of the file."""
+    opening_mark, *other_lines = request_text.split("\n")
+    if opening_mark != "---" or "---" not in other_lines:
+        raise InvalidRequest("no front matter")
+    closing_index = other_lines.index("---")
+    return other_lines[:closing_index], "\n".join(other_lines[closing_index + 1:])
+
+
+def read_fields(request_text: str) -> dict[str, str]:
+    field_lines, _ = split_front_matter(request_text)
+    return {name.strip(): value.strip() for name, _, value in (line.partition(":") for line in field_lines)}
+
+
+def write_fields(request_text: str, new_fields: dict[str, str]) -> str:
+    """Replaces the fields that the front matter has, and adds the others at its end."""
+    field_lines, body_text = split_front_matter(request_text)
+    missing_fields = dict(new_fields)
+    written_lines = []
+    for line in field_lines:
+        field_name = line.partition(":")[0].strip()
+        written_lines.append(f"{field_name}: {missing_fields.pop(field_name)}" if field_name in missing_fields else line)
+    written_lines += [f"{field_name}: {value}" for field_name, value in missing_fields.items()]
+    return "\n".join(["---", *written_lines, "---", body_text])
+
+
+def section_text(field_text: str) -> str:
+    """A text that cannot end its section: a heading becomes bold, and a code block left open is closed."""
+    written_lines = []
+    open_fence = ""
+    for line in field_text.strip().split("\n"):
+        fence_match = CODE_FENCE.match(line)
+        if fence_match and open_fence in ("", fence_match[1]):
+            open_fence = "" if open_fence else fence_match[1]
+        written_lines.append(line if open_fence else HEADING_LINE.sub(r"**\1**", line))
+    return "\n".join(written_lines + ([open_fence] if open_fence else [])) or EMPTY_VALUE
+
+
+def proposal_section(proposal: Proposal, failure_reason: str = "") -> str:
+    reserved_actions = ", ".join(f"`{action_id}`" for action_id in proposal.reserved_actions) or EMPTY_VALUE
+    paragraphs = [
+        "## Proposal",
+        f"**Esito**: `{proposal.outcome}`",
+        section_text(proposal.solution),
+        f"**Motivo**: {section_text(proposal.reason)}",
+        f"**Differenza dalla change request**: {section_text(proposal.difference)}",
+        f"**Azioni riservate all'umano**: {reserved_actions}",
+        f"**Informazioni mancanti**: {section_text(proposal.missing_information)}",
+    ]
+    if failure_reason:
+        paragraphs.append(f"**Applicazione non riuscita**: la delega ammetteva la soluzione, ma il commit è stato "
+                          f"rifiutato.\n\n```text\n{failure_reason.replace('```', '')}\n```")
+    return "\n\n".join(paragraphs)
+
+
+def add_proposal(request_text: str, section: str) -> str:
+    before_text, outcome_heading, after_text = request_text.partition(f"\n{OUTCOME_HEADING}\n")
+    return f"{before_text.rstrip()}\n\n{section}\n{outcome_heading}{after_text}"
+
+
+def triage_fields(proposal: Proposal, triage_status: str, session_id: str) -> dict[str, str]:
+    return {
+        "triage-status": triage_status,
+        "triage-case-type": proposal.case_type,
+        "triage-confidence": format(proposal.confidence, "f"),
+        "triage-session": session_id,
+    }
+
+
+def proposed_text(request_text: str, proposal: Proposal, session_id: str, failure_reason: str = "") -> str:
+    """The change request, still open, with the solution that waits for the human."""
+    with_fields = write_fields(request_text, triage_fields(proposal, "proposed", session_id))
+    return add_proposal(with_fields, proposal_section(proposal, failure_reason))
+
+
+def applied_text(request_text: str, proposal: Proposal, session_id: str, delegation_row: str, delegation_name: str) -> str:
+    """The change request closed by the triage, which a row of the delegation allows."""
+    closed_fields = {"status": "closed", "decided-by": "delegate", **triage_fields(proposal, "applied", session_id)}
+    with_proposal = add_proposal(write_fields(request_text, closed_fields), proposal_section(proposal))
+    return (f"{with_proposal.rstrip()}\n\n{OUTCOME_HEADING}\n\n"
+            f"Il triage ha chiuso la change request entro la delega dell'umano, senza altre modifiche. La soluzione è "
+            f"quella della sezione `## Proposal`.\n\n"
+            f"Riga della delega, in `{delegation_name}`: `{delegation_row}`\n")
+# </editor-fold>
+
+
+# <editor-fold desc="The file in its repository">
+class RequestFile:
+    """A change request in the working tree of its project, as the triage has read it."""
+
+    def __init__(self, project_root: Path, relative_path: str):
+        self.project_root = project_root
+        self.relative_path = relative_path
+        self.file_path = project_root / relative_path
+        self.request_slug = re.sub(r"^\d{4}-\d{2}-\d{2}-", "", self.file_path.stem)
+        self.original_text = self.read_text()
+
+    def read_text(self) -> str:
+        """The text with its own line ends, or the empty string when the file does not exist."""
+        try:
+            return self.file_path.read_bytes().decode("utf-8")
+        except FileNotFoundError:
+            return ""
+        except (OSError, ValueError) as error:
+            raise InvalidRequest(f"{self.relative_path} is not readable: {error}") from None
+
+    def committed_text(self) -> str:
+        completed = self.run_git("show", f"HEAD:./{self.relative_path}")
+        return completed.stdout.decode("utf-8") if completed.returncode == 0 else ""
+
+    def unavailable_reason(self) -> str:
+        """Why a triage cannot start on the file; empty when it can."""
+        if not self.original_text:
+            return "the file does not exist"
+        fields = read_fields(self.original_text)
+        if fields.get("status") != "open":
+            return f"status {fields.get('status')}"
+        if fields.get("triage-status"):
+            return f"triage {fields['triage-status']}"
+        if self.original_text != self.committed_text():
+            return "its text is not committed yet"
+        return ""
+
+    def commit_text(self, new_text: str, commit_message: str) -> str:
+        """Replaces the file and commits it alone. Returns what a hook said when it refused the commit, else ''.
+
+        The original text comes back whenever HEAD does not record the new one, also after a signal.
+        """
+        if self.read_text() != self.original_text:
+            raise RequestChanged(self.relative_path)
+        try:
+            self.file_path.write_bytes(new_text.encode("utf-8"))
+            return self.run_commit(commit_message)
+        finally:
+            if self.committed_text() != new_text and self.read_text() == new_text:
+                self.file_path.write_bytes(self.original_text.encode("utf-8"))
+
+    def run_commit(self, commit_message: str) -> str:
+        error_text = ""
+        for _ in range(LOCK_ATTEMPTS):
+            completed = self.run_git("commit", "--only", "--quiet", "-m", commit_message, "--", self.relative_path)
+            if completed.returncode == 0:
+                return ""
+            error_text = (completed.stderr + completed.stdout).decode("utf-8", "replace").strip()
+            if not LOCK_ERROR.search(error_text):
+                break
+            time.sleep(1)  # another session is committing in the same working tree
+        if not error_text or LOCK_ERROR.search(error_text) or GIT_ERROR.search(error_text):
+            raise InvalidRequest(f"git did not commit {self.relative_path}: {error_text}")
+        return error_text
+
+    def run_git(self, *git_arguments: str) -> subprocess.CompletedProcess:
+        english_environment = {**os.environ, "LANGUAGE": "en"}  # for GIT_ERROR
+        return subprocess.run(["git", *git_arguments], cwd=self.project_root, env=english_environment, capture_output=True)
+# </editor-fold>
