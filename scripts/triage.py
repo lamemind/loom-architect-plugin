@@ -27,7 +27,9 @@ shuttle, so that every triage shows among the executions:
 
 1. a request that is no longer open, or already has a triage, ends the job: `skipped`
 2. a conversation that can only read (triage_conversation.py) receives the contract of the triage, the section of the
-   case types and the request, and returns its proposal. Its id is chosen here, for the human who resumes it
+   case types and the request. It writes its examination in the chat, with the evidence and the doubts, and only then
+   returns the proposal, so that an error that it finds is corrected before the file exists. Its id is chosen here, for
+   the human who resumes it
 3. when somebody closed or changed the request in the meantime the proposal is dropped: `discarded`
 4. when the delegation allows the solution the request is closed, with the row that allows it: `applied`. The only
    outcome that the delegation can allow is `archive`, which needs no other change
@@ -35,16 +37,14 @@ shuttle, so that every triage shows among the executions:
    commit of the point 4 is refused, and when the file of the delegation has a wrong row
 6. a hook that refuses the commit of a proposal sends its message back to the conversation, which writes the texts
    again up to MAX_CORRECTIONS times; after that the job ends with `refused`, and the file is the original one
-7. after `applied` and `proposed` the commit is pushed, if the owner of the project accepts it, and the conversation
-   writes its final message, with the evidence that the file leaves out
+7. after `applied` and `proposed` the commit is pushed, if the owner of the project accepts it
 
 Every commit holds the file of the request alone. A push that git refuses is not repeated, and is no fault. The last
 line of the output names the outcome and what happened to the push, and the tokens go to
 $LOOM_SHUTTLE_RUN_DIR/tokens.txt.
 
 Exit codes of `run`: 0 the job worked, whatever the outcome · 1 a fault: the conversation, git, or a file that cannot
-be read; when only the final message is missing, the error says that the proposal is in the file · 2 wrong usage · 143
-stopped by SIGTERM. Exit codes of `enqueue`: 0 jobs written or listed · 2 nothing written.
+be read · 2 wrong usage · 143 stopped by SIGTERM. Exit codes of `enqueue`: 0 jobs written or listed · 2 nothing written.
 """
 
 import argparse
@@ -73,10 +73,6 @@ RESERVED_ACTIONS_HEADER = ["Id", "Azione o caso"]
 TRIAGE_LANE = "triage"
 TIMEOUT_SECONDS = 1800
 MAX_CORRECTIONS = 2
-WRITTEN_STATES = {  # the outcomes that leave a proposal in the file, as the conversation reads them
-    "proposed": "aperta, in attesa della risposta dell'umano",
-    "applied": "chiusa entro la delega dell'umano",
-}
 
 
 class WrongUsage(Exception):
@@ -257,14 +253,6 @@ def settle_request(
     return "refused"
 
 
-def write_final_message(conversation: TriageConversation, outcome: str, final_line: str) -> None:
-    try:
-        conversation.write_final_message(WRITTEN_STATES[outcome])
-    except ConversationError as error:
-        raise ConversationError(f"the proposal is in the file, but the chat has no final message: {error}\n"
-                                f"{final_line}") from None
-
-
 def push_result(request_file: RequestFile, arguments: argparse.Namespace) -> str:
     """Pushes the commit when the owner of the project accepts it, and says what happened."""
     if not (arguments.owner_file and arguments.push_owners):
@@ -295,15 +283,13 @@ def run_triage(arguments: argparse.Namespace) -> int:
         output_schema(case_types, KNOWN_OUTCOMES, reserved_actions))
     print(f"conversation {conversation.session_id}")
     try:
-        proposal = conversation.propose(
-            first_message(contract_text, case_types_section, request_file, projects, arguments))
+        conversation.examine(first_message(contract_text, case_types_section, request_file, projects, arguments))
+        proposal = conversation.propose()
         print(json.dumps(asdict(proposal), indent=1, ensure_ascii=False, default=str))
         outcome = settle_request(request_file, conversation, proposal, arguments)
-        if outcome in WRITTEN_STATES:
-            final_line = f"{outcome}  {arguments.request}  {push_result(request_file, arguments)}"
-            write_final_message(conversation, outcome, final_line)
-        else:
-            final_line = f"{outcome}  {arguments.request}"
+        final_line = f"{outcome}  {arguments.request}"
+        if outcome != "refused":
+            final_line += f"  {push_result(request_file, arguments)}"
     except RequestChanged:
         final_line = f"discarded  {arguments.request}"
     finally:

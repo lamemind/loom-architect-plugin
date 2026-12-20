@@ -1,7 +1,9 @@
 """The conversation that examines a change request: `claude -p`, which only reads.
 
-Its proposal has two outputs: an object with the texts of the file, and the last message of the chat. Each has a turn of
-its own, because a conversation that must return an object writes no message.
+Its proposal has two outputs: the message of the examination, in the chat, and an object with the texts of the file.
+Each has a turn of its own, because a conversation that must return an object writes no message. The message comes
+first: a conversation finds the errors of a solution while it writes the evidence and the doubts, and the object can
+still change.
 
 Nothing that the conversation asks can write, also in a project whose settings allow commands that do:
 - the tools are Read, Grep, Glob and Bash, without MCP servers, and `dontAsk` denies every command that Claude Code does
@@ -79,8 +81,18 @@ class TriageConversation:
             "--disallowedTools", f"Read(/{delegation_path})", f"Bash(*{delegation_path.name}*)",
         ]
 
-    def propose(self, first_message: str) -> Proposal:
-        return self.request_proposal(first_message, "--session-id")
+    def examine(self, first_message: str) -> None:
+        """The message that the human reads in the chat, with what the file leaves out."""
+        result = self.send_message(first_message, "--session-id")
+        if not str(result.get("result") or "").strip():
+            raise ConversationError("the conversation wrote no message of the examination")
+
+    def propose(self) -> Proposal:
+        return self.request_proposal(
+            "Restituisci adesso l'oggetto della proposta, che il comando scrive nella change request. Prima "
+            "controllalo con il messaggio dell'esame, come stabilisce il contratto: correggi ogni errore, riporta ogni "
+            "dubbio che può cambiare la risposta dell'umano, e nei testi afferma soltanto ciò che le evidenze provano.",
+            "--resume")
 
     def correct_texts(self, refused_proposal: Proposal, refusal_text: str) -> Proposal:
         """The same proposal with the texts written again: the judgment cannot change after the proposal."""
@@ -91,15 +103,6 @@ class TriageConversation:
             "riservate non cambiano.", "--resume")
         corrected_texts = {field_name: getattr(corrected_proposal, field_name) for field_name in TEXT_FIELDS}
         return replace(refused_proposal, **corrected_texts)
-
-    def write_final_message(self, request_state: str) -> None:
-        """The message that the human finds at the end of the chat, with what the file leaves out."""
-        result = self.send_message(
-            f"Il comando ha scritto la tua proposta nella change request, che ora è {request_state}. Scrivi il messaggio "
-            "finale della chat, con il contenuto che il contratto stabilisce. L'umano ha già letto il file: non "
-            "ripeterne il testo.", "--resume")
-        if not str(result.get("result") or "").strip():
-            raise ConversationError("the conversation wrote no final message")
 
     def request_proposal(self, message_text: str, session_option: str) -> Proposal:
         result = self.send_message(message_text, session_option, *self.schema_options)

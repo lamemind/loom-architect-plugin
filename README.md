@@ -65,7 +65,7 @@ Una change request può ricevere un triage quando è aperta, non ne ha già uno,
 
 Il job esegue `triage.py run`, che avvia una conversazione nel progetto della change request. La conversazione legge soltanto: non ha server MCP, ogni comando che modifica qualcosa viene negato, e le regole `allow` dei settings del progetto non valgono. Il `CLAUDE.md` del progetto resta nel suo contesto.
 
-**La proposta ha due output.** La sezione `## Proposal` della change request contiene ciò che serve a decidere e a eseguire: la sintesi, la soluzione e i testi da scrivere. L'ultimo messaggio della conversazione, che il job chiede dopo aver scritto il file, contiene le evidenze, le alternative scartate, i dubbi e gli altri fatti trovati.
+**La proposta ha due output.** La conversazione scrive prima in chat il messaggio «Esame della change request», che contiene le evidenze, le alternative scartate, i dubbi e gli altri fatti trovati. Solo dopo restituisce la proposta, quindi un errore trovato durante l'esame viene corretto prima che il file esista. La sezione `## Proposal` della change request contiene ciò che serve a decidere e a eseguire: la sintesi, la soluzione e i testi da scrivere.
 
 L'ultima riga dell'output del job riporta l'esito:
 
@@ -81,7 +81,7 @@ Dopo `proposed` e `applied` la riga riporta anche se il commit è stato pubblica
 
 Ogni commit contiene il solo file della change request. Dopo `discarded`, `refused` o un guasto la change request può essere accodata di nuovo. Per rispondere a una proposta l'umano riprende la conversazione, il cui id si trova nel field `triage-session`.
 
-Exit code di `enqueue`: **0** job scritti o elencati · **2** argomenti, registro o delega non validi. Exit code di `run`: **0** il job ha lavorato, con qualunque esito · **1** un guasto della conversazione o di git. Quando manca soltanto il messaggio finale, l'errore riporta che la proposta è già nel file · **2** argomenti non validi · **143** job interrotto.
+Exit code di `enqueue`: **0** job scritti o elencati · **2** argomenti, registro o delega non validi. Exit code di `run`: **0** il job ha lavorato, con qualunque esito · **1** un guasto della conversazione o di git · **2** argomenti non validi · **143** job interrotto.
 
 ## La delega del triage
 

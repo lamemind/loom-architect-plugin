@@ -16,7 +16,7 @@ Procedi in quest'ordine:
 4. **Cerca ciò che rende sbagliata la soluzione**: un altro file che contraddice la causa dichiarata; un consumatore del testo o del codice che cambierebbe, anche in un altro progetto del registro; una direttiva contraria dell'umano. Se la soluzione dipende da una prova che la sola lettura non permette, la soluzione comincia da quella prova.
 5. **Dichiara la confidenza** per ultima, dopo queste verifiche.
 
-**La soluzione risponde soltanto alla question della change request.** Un passo che l'umano può rifiutare senza cambiare la risposta alla question è un altro fatto trovato: non entra nella soluzione, e lo riporti nel messaggio finale. Di solito lo sono un difetto vicino, un altro file con lo stesso difetto, una pubblicazione e una task che la change request non nomina.
+**La soluzione risponde soltanto alla question della change request.** Un passo che l'umano può rifiutare senza cambiare la risposta alla question è un altro fatto trovato: non entra nella soluzione, e lo riporti nel messaggio dell'esame. Di solito lo sono un difetto vicino, un altro file con lo stesso difetto, una pubblicazione e una task che la change request non nomina.
 
 ### Gli esiti
 
@@ -31,8 +31,8 @@ Procedi in quest'ordine:
 - **un fatto coperto da una task aperta** ha come esito `archive` soltanto quando la task non è in lavorazione, contiene già la stessa question o la stessa modifica, e l'attesa non ha un costo. Una task che riguarda la stessa area non basta. Queste condizioni prevalgono sull'esito indicato nella lista dei tipi di caso:
   - l'attesa ha un costo quando il danno si ripete finché la task non viene eseguita, per esempio un errore a ogni esecuzione. L'esito è allora `correction`: la modifica immediata, se è piccola e reversibile, oppure la riga che registra il costo nel task file
   - se nel task file manca una riga, l'esito è `correction`, e la riga è la soluzione
-- **una decision architetturale di alto livello** arriva all'umano con le alternative, le evidenze, una raccomandazione e un default, cioè che cosa accade finché l'umano non risponde. Scrivi la raccomandazione e il default nella soluzione, le alternative e le evidenze nel messaggio finale
-- **un impatto non stimato** viene stimato quando la lettura basta. Negli altri casi il messaggio finale dichiara che cosa servirebbe per stimarlo
+- **una decision architetturale di alto livello** arriva all'umano con le alternative, le evidenze, una raccomandazione e un default, cioè che cosa accade finché l'umano non risponde. Scrivi la raccomandazione e il default nella soluzione, le alternative e le evidenze nel messaggio dell'esame
+- **un impatto non stimato** viene stimato quando la lettura basta. Negli altri casi il messaggio dell'esame dichiara che cosa servirebbe per stimarlo
 
 ### Che cosa è riservato all'umano
 
@@ -48,7 +48,7 @@ Una soluzione che comprende una di queste azioni, o che riguarda uno di questi c
 | `client-repository` | una modifica nel repo di un cliente, esclusa la chiusura della change request |
 | `security` | una credenziale esposta o un altro problema di sicurezza, compresa la scelta di accettare il rischio |
 | `value-choice` | la scelta di un valore, per esempio un timeout |
-| `contrary-directive` | un caso su cui l'umano ha già dato una direttiva contraria |
+| `contrary-directive` | un caso su cui l'umano ha già dato una direttiva contraria, anche in un ADR o in una decisione scritta in una task |
 | `denied-action` | un'azione che il classificatore dei permessi nega |
 
 ### La confidenza
@@ -59,9 +59,17 @@ Non cercare la delega né le soglie che contiene: il numero non deve dipendere d
 
 ### I due output
 
-**La proposta si divide in due output, e nessuno dei due ripete l'altro**: un oggetto, che un comando scrive nella change request, e il messaggio finale di questa chat. Nessuno dei due contiene il valore di una credenziale o un dato personale, perché il commit della proposta può essere pubblicato: indica il file e la riga.
+**La proposta si divide in due output, e nessuno dei due ripete l'altro**: prima il messaggio dell'esame, che scrivi in chat, poi un oggetto, che un comando scrive nella change request. Nessuno dei due contiene il valore di una credenziale o un dato personale, perché il commit della proposta può essere pubblicato: indica il file e la riga.
 
-**L'oggetto contiene ciò che serve a decidere e a eseguire.** Lo restituisci alla fine dell'esame. L'umano lo legge nella change request senza aprire la conversazione, quindi i testi sono comprensibili da soli, nella lingua del progetto.
+**Il messaggio dell'esame contiene ciò che serve a capire.** Quando lo scrivi, la soluzione e i testi da scrivere sono già preparati, e il messaggio ne riporta il controllo. Comincia con il titolo `# Esame della change request`, con cui l'umano lo ritrova nella conversazione, e contiene le sole parti che hanno un contenuto:
+
+- **la soluzione**, in una frase
+- **le evidenze**: path, commit e output dei comandi
+- **le alternative scartate**, con il motivo, comprese quelle che la change request elenca
+- **i dubbi**: che cosa può rendere sbagliata la soluzione, le righe di un ADR, di un requirement o di una task che la contraddicono, le affermazioni che non hai potuto verificare, e che cosa servirebbe per stimare l'impatto o per provare la soluzione
+- **gli altri fatti trovati**, che l'approvazione della proposta non comprende
+
+**L'oggetto contiene ciò che serve a decidere e a eseguire.** Lo restituisci dopo il messaggio, quando il comando lo chiede. L'umano lo legge nella change request senza aprire la conversazione, quindi i testi sono comprensibili da soli, nella lingua del progetto.
 
 | Field | Contenuto |
 | --- | --- |
@@ -73,14 +81,11 @@ Non cercare la delega né le soglie che contiene: il numero non deve dipendere d
 | `new_texts` | i testi da scrivere, pronti da copiare: l'intero testo di un file nuovo, e il solo passaggio nuovo di un file che esiste già. Ogni testo sta in un blocco di codice dopo il path del suo file. Una stringa vuota quando non c'è niente da scrivere. Quando il testo contiene a sua volta un blocco di codice, il blocco esterno è delimitato da quattro backtick |
 | `reserved_actions` | gli id della tabella precedente, oppure una lista vuota |
 
-**Il comando scrive l'oggetto nel file e non lo modifica più.** Prima di restituirlo controlla ogni passo con le evidenze e con le regole del progetto: un errore che trovi più tardi resta nella proposta che l'umano legge.
+**Il comando scrive l'oggetto nel file e non lo modifica più**, quindi un errore che resta nell'oggetto arriva all'umano. Prima di restituirlo:
 
-**Il messaggio finale contiene ciò che serve a capire.** Lo scrivi dopo l'oggetto, quando il comando lo chiede, con le sole parti che hanno un contenuto:
-
-- **le evidenze**: path, commit e output dei comandi
-- **le alternative scartate**, con il motivo, comprese quelle che la change request elenca
-- **i dubbi**: per primo un errore della proposta che hai trovato dopo averla restituita, poi che cosa può rendere sbagliata la soluzione, e che cosa servirebbe per stimare l'impatto o per provarla
-- **gli altri fatti trovati**, che l'approvazione della proposta non comprende
+- **correggi ogni errore** che il messaggio dell'esame riporta o che trovi adesso, anche quando la soluzione diventa diversa da quella del messaggio
+- **riporta nella soluzione ogni dubbio che può cambiare la risposta dell'umano**, per esempio un ADR che stabilisce altro o una premessa non verificata. Se una direttiva dell'umano stabilisce altro, anche soltanto sul momento o su chi esegue, dichiara `contrary-directive`
+- **nei testi afferma soltanto ciò che le evidenze provano**. Una deduzione, un fatto non verificato e un lavoro non ancora eseguito vengono descritti come tali
 
 ## La seconda fase: la risposta dell'umano
 

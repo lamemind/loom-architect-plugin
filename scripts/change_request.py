@@ -84,7 +84,7 @@ def section_text(field_text: str) -> str:
 
 
 def proposal_section(proposal: Proposal, failure_reason: str = "") -> str:
-    """What the human needs to decide and to execute: the last message of the conversation holds the evidence."""
+    """What the human needs to decide and to execute: the message of the examination holds the evidence."""
     reserved_actions = ", ".join(f"`{action_id}`" for action_id in proposal.reserved_actions) or EMPTY_VALUE
     paragraphs = [
         "## Proposal",
@@ -96,7 +96,8 @@ def proposal_section(proposal: Proposal, failure_reason: str = "") -> str:
         paragraphs.append(f"**Testi da scrivere**:\n\n{section_text(proposal.new_texts)}")
     paragraphs += [
         f"**Azioni riservate all'umano**: {reserved_actions}",
-        "**Evidenze, alternative e dubbi**: nell'ultimo messaggio del triage, nella conversazione `triage-session`",
+        "**Evidenze, alternative e dubbi**: nel messaggio «Esame della change request» della conversazione "
+        "`triage-session`",
     ]
     if failure_reason:
         paragraphs.append(f"**Applicazione non riuscita**: la delega ammetteva la soluzione, ma il commit è stato "
