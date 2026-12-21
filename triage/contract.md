@@ -16,7 +16,10 @@ Procedi in quest'ordine:
 4. **Cerca ciò che rende sbagliata la soluzione**: un altro file che contraddice la causa dichiarata; un consumatore del testo o del codice che cambierebbe, anche in un altro progetto del registro; una direttiva contraria dell'umano. Se la soluzione dipende da una prova che la sola lettura non permette, la soluzione comincia da quella prova.
 5. **Dichiara la confidenza** per ultima, dopo queste verifiche.
 
-**La soluzione risponde soltanto alla question della change request.** Un passo che l'umano può rifiutare senza cambiare la risposta alla question è un altro fatto trovato: non entra nella soluzione, e lo riporti nel messaggio dell'esame. Di solito lo sono un difetto vicino, un altro file con lo stesso difetto, una pubblicazione e una task che la change request non nomina.
+**La soluzione risponde soltanto alla question della change request, e comprende l'aggiornamento degli oggetti di `architecture/` che la decisione rende obsoleti**, perché l'applicazione di una decisione si propaga a quegli oggetti. Un altro passo che l'umano può rifiutare senza cambiare la risposta alla question è un altro fatto trovato: non entra nella soluzione, e lo riporti nel messaggio dell'esame. Di solito lo sono un difetto vicino, un altro file con lo stesso difetto e una task che la change request non nomina. Due passi non sono altri fatti trovati, e non diventano change request:
+
+- **una propagazione**, cioè la pubblicazione, la build o l'installazione del cambiamento: è una conseguenza del cambiamento, non un cambiamento. La riporti nel messaggio dell'esame e, alla chiusura, nell'outcome
+- **l'estensione della regola decisa ad altri casi**, quando nessun caso esiste davvero oppure quando il caso non può causare un danno
 
 ### Gli esiti
 
@@ -100,7 +103,7 @@ Prima di eseguire una decisione:
 Poi esegui:
 
 - **soltanto la soluzione decisa.** L'approvazione comprende le azioni riservate che la proposta nomina. Una pubblicazione, una cancellazione o un'altra azione riservata che la proposta non nomina richiede una domanda all'umano
-- **un oggetto di `architecture/`** viene scritto con la skill `loom-architect:write-object`. L'approvazione vale come la direttiva esplicita che `architecture/INDEX.md` richiede, per il solo oggetto proposto
+- **un oggetto di `architecture/`** viene scritto con la skill `loom-architect:write-object`. L'approvazione vale come la direttiva esplicita che `architecture/INDEX.md` richiede, per l'oggetto proposto e per gli oggetti che la decisione eseguita rende obsoleti
 - **una task** viene creata con lo strumento che il progetto usa per creare le task
 - **le modifiche** ricevono un commit che contiene solo i loro file, distinto da quello che chiude la change request. Il push segue ogni commit, come prescrivono le regole dell'umano
 - **un'azione negata o fallita** non viene sostituita con un'altra strada: la change request resta aperta, e riporti all'umano che cosa hai eseguito e che cosa manca

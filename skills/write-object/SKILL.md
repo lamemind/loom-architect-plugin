@@ -1,6 +1,6 @@
 ---
 name: write-object
-description: Contiene il formato degli oggetti di `architecture/`, cioè nome del file, numero, front matter, sezioni e legami. Va caricata prima di scrivere o modificare un file sotto `architecture/`, che sia una decision (ADR), una open question, un requirement, un principle, un viewpoint, una lesson learned, un processo di `landscape/`, una ricerca di `reference-library/`, una Business Capability di `capabilities/`, la Stakeholder Map o il livello del progetto. Richiede una direttiva esplicita, cioè un DLV `[ARCHITECTURE]` o una richiesta dell'umano. Una change request di `architecture/change-requests/` ha una skill propria.
+description: Contiene il formato degli oggetti di `architecture/`, cioè nome del file, numero, front matter, sezioni e legami. Va caricata prima di scrivere o modificare un file sotto `architecture/`, che sia una decision (ADR), una open question, un requirement, un principle, un viewpoint, una lesson learned, un processo di `landscape/`, una ricerca di `reference-library/`, una Business Capability di `capabilities/`, la Stakeholder Map o il livello del progetto. Richiede una direttiva esplicita, cioè un DLV `[ARCHITECTURE]`, una richiesta dell'umano o la decisione su una change request, per gli oggetti che la decisione rende obsoleti. Una change request di `architecture/change-requests/` ha una skill propria.
 allowed-tools: Bash, Read, Write, Edit, Glob
 ---
 
