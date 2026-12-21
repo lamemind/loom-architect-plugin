@@ -54,7 +54,8 @@ of the human: the human answers from the detail of the request, and reads the ch
   permission is denied, and the commits are pushed as after `run`. The last line is `closed` when the conversation
   closed the request, and `waiting` when it stopped with a question, or with a solution that it could not complete
 - `close` closes the request without the conversation, with `decided-by: human`: `approve` when the outcome of the
-  proposal is `archive`, which needs no other change, and `leave` when the human decides not to intervene
+  proposal is `archive`, which needs no other change, and `leave` when the human decides not to intervene.
+  With `approve` the outcome also carries the summary of the proposal, and nobody verifies the fact again
 
 Exit codes of `run` and `run-answer`: 0 the job worked, whatever the outcome · 1 a fault: the conversation, git, or a
 file that cannot be read · 2 wrong usage · 143 stopped by SIGTERM. Exit codes of `enqueue` and `answer`: 0 jobs
@@ -77,7 +78,7 @@ sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))  # -I leaves out the folder of 
 
 from change_request import (  # noqa: E402
     REQUESTS_FOLDER, InvalidRequest, Proposal, RequestChanged, RequestFile, applied_text, human_closed_text,
-    proposal_outcome, proposed_text, read_fields,
+    proposal_outcome, proposal_summary, proposed_text, read_fields,
 )
 from delegation import (  # noqa: E402
     KNOWN_OUTCOMES, InvalidDelegation, load_case_types, load_delegation, load_projects, read_table, refusal_reason,
@@ -401,6 +402,9 @@ def close_request(arguments: argparse.Namespace) -> int:
     if reason:
         raise WrongUsage(f"{request_file.relative_path}: {reason}")
     review, outcome_text = CLOSINGS[arguments.decision]
+    if arguments.decision == "approve":
+        summary_text = proposal_summary(request_file.original_text)
+        outcome_text = "\n\n".join(filter(None, [outcome_text, summary_text]))
     refusal_text = request_file.commit_text(human_closed_text(request_file.original_text, review, outcome_text),
                                             f"change request: {request_file.request_slug}")
     if refusal_text:

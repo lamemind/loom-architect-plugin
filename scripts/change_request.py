@@ -15,6 +15,7 @@ REQUESTS_FOLDER = "architecture/change-requests"
 OUTCOME_HEADING = "## Outcome"
 PROPOSAL_HEADING = "## Proposal"
 OUTCOME_LABEL = re.compile(r"^\*\*Esito\*\*:[ \t]*`?([a-z-]+)`?", re.MULTILINE)
+SUMMARY_LABEL = re.compile(r"^\*\*Sintesi\*\*:[ \t]*(.*?)(?=\n\n\*\*Soluzione\*\*:)", re.MULTILINE | re.DOTALL)
 EMPTY_VALUE = "nessuna"
 LOCK_ATTEMPTS = 30
 LOCK_ERROR = re.compile(r"index\.lock|\.lock': File exists|cannot lock ref")
@@ -145,11 +146,23 @@ def human_closed_text(request_text: str, review: str, outcome_text: str) -> str:
     return closed_text(request_text, {"decided-by": "human", "triage-review": review}, outcome_text)
 
 
+def proposal_body(request_text: str) -> str:
+    """The text of the section of the proposal; empty when the request has none."""
+    _, _, proposal_text = request_text.partition(f"\n{PROPOSAL_HEADING}\n")
+    return proposal_text.partition(f"\n{OUTCOME_HEADING}\n")[0]
+
+
 def proposal_outcome(request_text: str) -> str:
     """The label **Esito** of the proposal; empty when the request has no proposal."""
-    _, _, proposal_text = request_text.partition(f"\n{PROPOSAL_HEADING}\n")
-    outcome_match = OUTCOME_LABEL.search(proposal_text.partition(f"\n{OUTCOME_HEADING}\n")[0])
+    outcome_match = OUTCOME_LABEL.search(proposal_body(request_text))
     return outcome_match[1] if outcome_match else ""
+
+
+def proposal_summary(request_text: str) -> str:
+    """The label **Sintesi** of the proposal; empty when the proposal has none."""
+    summary_match = SUMMARY_LABEL.search(proposal_body(request_text))
+    summary_text = summary_match[1].strip() if summary_match else ""
+    return "" if summary_text == EMPTY_VALUE else summary_text
 # </editor-fold>
 
 
