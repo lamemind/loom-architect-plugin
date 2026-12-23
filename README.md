@@ -16,6 +16,7 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 ## Che cosa contiene
 
 - **la skill `write-object`**, che una session carica prima di scrivere un file sotto `architecture/`: nome del file, numero, front matter, sezioni e legami di ogni oggetto, e i casi in cui una modifica richiede un ADR
+- **il framework**, `togaf-framework.json`: le fasi e gli oggetti di TOGAF con la definizione e la fonte, i tipi di oggetto abilitati in questa versione con la loro sede, quando si usa e quando finisce ogni tipo, i passaggi fra un tipo e l'altro, e che cosa usare al posto di un tipo non abilitato
 - **la skill `state-analysis`**, che l'umano invoca in ogni momento dal progetto con gli oggetti comuni: legge le task, la roadmap, le change request, le open question e i draft di tutti i progetti del registro, e propone al massimo sette cose da fare. Conserva il journal e la soglia di attenzione in `.state-analysis/`, fuori da git
 - **il template dell'indice**, `templates/INDEX.md`, con il contratto della cartella, gli otto tipi di oggetto e il criterio con cui una decision diventa un ADR
 - **lo script `scripts/install-index.sh`**, che installa l'indice in un progetto
