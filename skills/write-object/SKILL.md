@@ -43,11 +43,13 @@ Quando un tipo non è abilitato il secondo comando indica che cosa usare al suo 
 
 ## Il numero
 
-Il numero di un ADR, di una open question o di un requirement nuovo è il più alto già usato più uno.
+Il numero di un ADR, di una open question, di una Vision, di una Request o di un requirement nuovo è il più alto già usato più uno.
 
 ```bash
 ls architecture/decisions | grep -oE '^ADR[0-9]+' | sort -V | tail -1
 ls architecture/open-questions | grep -oE '^OQ[0-9]+' | sort -V | tail -1
+ls architecture/architecture-visions | grep -oE '^AV[0-9]+' | sort -V | tail -1
+grep -oE '^\| RQ[0-9]+' architecture/architecture-work-requests.md | sort -V | tail -1
 grep -rhoE '^\| R[0-9]+|^Ritirati:.*' architecture/requirements | grep -oE 'R[0-9]+' | sort -V | tail -1
 # dopo la scrittura: stampa solo i numeri di requirement doppi
 grep -rhoE '^\| R[0-9]+ ' architecture/requirements | sort | uniq -d
@@ -55,7 +57,7 @@ grep -rhoE '^\| R[0-9]+ ' architecture/requirements | sort | uniq -d
 
 ## L'ADR di una modifica
 
-**Chi cambia il testo di un oggetto già scritto scrive anche l'ADR che ne contiene il perché, nello stesso commit.** L'ADR è dovuto anche per una decision che vincola più progetti. Non è dovuto per uno stato aggiornato, per una cella Task compilata, per una correzione di forma, per un link o per un file spostato.
+**Chi cambia il testo di un oggetto già scritto scrive anche l'ADR che ne contiene il perché, nello stesso commit.** L'ADR è dovuto anche per una decision che vincola più progetti. Non è dovuto per una Request depositata, per uno stato aggiornato, per una cella Task compilata, per una correzione di forma, per un link o per un file spostato.
 
 Un requirement modificato o aggiunto cita l'ADR nella colonna Fonte, e l'ADR lo elenca nelle Conseguenze.
 

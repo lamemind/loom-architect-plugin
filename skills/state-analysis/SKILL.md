@@ -24,7 +24,7 @@ Se l'umano ha indicato dei progetti, scrivi i loro id in `.state-analysis/attent
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/state-analysis/collect_state.py" --above "$(cat .state-analysis/attention.txt 2>/dev/null)"
 ```
 
-Lo script stampa per ogni task la posizione: `running`, `roadmap …`, `blocked by …` oppure `unplaced`, cioè da collocare. Accanto a una task compare l'ultima chat delle ultime due settimane, con il suo id. Dei progetti sotto la soglia lo script stampa solo i numeri e le change request che bloccano un lavoro.
+Lo script stampa per ogni task la posizione: `running`, `roadmap …`, `blocked by …` oppure `unplaced`, cioè da collocare. Accanto a una task compare l'ultima chat delle ultime due settimane, con il suo id. Dei progetti sotto la soglia lo script stampa solo i numeri, le change request che bloccano un lavoro e le Request aperte.
 
 Leggi poi `architecture/roadmap.md`, la roadmap di ogni altro progetto sopra la soglia che ne ha una, e `.state-analysis/journal.md`, che contiene le analisi precedenti con le risposte dell'umano.
 
@@ -37,10 +37,12 @@ Scegli al massimo dodici candidati, in quest'ordine:
 3. una scelta con una scadenza, per esempio una open question da decidere prima di un preflight, o una finestra fra due task che modificano gli stessi file
 4. il passo successivo della roadmap, e un work package pronto
 5. almeno una task `unplaced`, se ne esistono
+6. almeno una Request aperta, se ne esistono: la più vecchia, quando nessuna riguarda un altro candidato
 
 - **una decisione che richiede un approfondimento** diventa la proposta di una chat di architettura dedicata, e non una scelta da fare al volo
 - **una decisione che chiude più oggetti è una proposta sola**, e viene prima di una decisione che ne chiude uno. Cerca le change request e i draft che hanno la stessa risposta
 - **una change request non bloccante** diventa una proposta solo se riguarda un altro candidato o se fa parte di un gruppo
+- **una Request aperta**, `RQ` nell'output, è un'idea che l'umano ha depositato senza valutarla. La valutazione spetta a questa analisi, e l'umano la conferma: proponi uno solo fra una Vision, una open question, un ADR, una task oppure lo scarto con un motivo. Più Request con lo stesso target sono una proposta sola. Lo script elenca le Request di tutti i progetti, anche sotto la soglia
 - **una task `running`** diventa una proposta solo se aspetta l'umano
 - **per un lavoro fermo da più di un mese** la proposta chiede prima se interessa ancora, e non propone come riprenderlo
 - **un'urgenza richiede una data verificata** su una fonte. Senza la verifica la proposta non la nomina
@@ -65,15 +67,15 @@ Scarta un candidato che non supera la verifica. Se non riesci a verificare un fa
 1. **Decidi** · <progetto>·OQ15 — <la scelta, in parole semplici>
    <perché adesso, e che cosa sblocca>. <Le alternative e la tua raccomandazione, se è una decisione>. Se rimandi: <che cosa accade>.
 
-Da smaltire: <n> CR · <n> open question · <n> draft · <n> task da collocare. Sotto la soglia: <n> task da collocare, <n> CR.
+Da smaltire: <n> CR · <n> open question · <n> Request · <n> draft · <n> task da collocare. Sotto la soglia: <n> task da collocare, <n> CR, <n> Request.
 ```
 
-- **il verbo** è uno fra Decidi, Approva, Progetta, Dai il via, Lancia, Colloca. Progetta propone una chat di architettura. Per una task `unplaced` vale Lancia se raccomandi di cominciarla oggi, e Colloca se raccomandi roadmap, rinvio o eliminazione
+- **il verbo** è uno fra Decidi, Approva, Valuta, Progetta, Dai il via, Lancia, Colloca. Valuta propone l'esito di una Request, e Progetta una chat di architettura. Per una task `unplaced` vale Lancia se raccomandi di cominciarla oggi, e Colloca se raccomandi roadmap, rinvio o eliminazione
 - **i totali** di «Da smaltire» sono nelle righe `total` dello script
 - **al massimo 60 parole per proposta.** L'umano non ricorda gli id: ogni id ha accanto di che cosa si tratta
 - **gli id** hanno la forma `<progetto>·<id>`, fuori dai backtick. Una change request, che non ha un id, riporta il progetto e lo slug
 - **una collisione** viene scritta nella proposta di lancio che riguarda
-- aggiungi una riga sulle anomalie solo se lo script ne segnala: task senza file, dipendenze illeggibili
+- aggiungi una riga sulle anomalie solo se lo script ne segnala: task senza file, dipendenze illeggibili, Request con uno stato non valido (`UNREADABLE RQ`)
 
 Concludi con la domanda: «Quali accetti? Per esempio: 1 e 3 sì, 2 no perché…, 4 dopo il 10 gennaio».
 
@@ -112,5 +114,6 @@ for i in $(seq 12); do loom-deck-headless status <sessionId> --wait 300 --root <
 - **un preflight concluso non avvia il run**, a meno che l'umano lo abbia già approvato. La pubblicazione di un plugin o di una versione richiede sempre un via separato
 - **due lavori sugli stessi file** vengono consegnati uno dopo l'altro
 - **una decisione su un oggetto di questo progetto** viene eseguita qui: la risposta dell'umano è la direttiva per la skill `write-object`, e per la skill che scrive e chiude le change request
+- **l'esito confermato di una Request** è la direttiva per aggiornarne la riga con la skill `write-object`, nel progetto che la contiene: `discarded` con il motivo, oppure `taken` con il link, appena esiste l'oggetto o la task che ne deriva
 - **un lavoro da mettere in roadmap**: mostra prima i fattori contro, cioè i passi già aperti, quelli sulla stessa area e le domande senza risposta
 - **alla fine di un turno** scrivi all'umano una riga con l'esito. Riporta una domanda solo se richiede lui, con la tua raccomandazione, e indica la chat da riprendere se serve ragionare

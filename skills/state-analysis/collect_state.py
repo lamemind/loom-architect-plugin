@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Prints the open work of every registered project: tasks with their position, change requests, open questions, drafts.
+"""Prints the open work of every registered project: tasks, change requests, open questions, Requests and drafts.
 
 Reads the files of the projects and never writes. The position of a task is the first true condition: `running`, in a
-roadmap, `blocked by` an open dependency, `unplaced`.
+roadmap, `blocked by` an open dependency, `unplaced`. The open Requests are printed for every project, also below the
+attention threshold, because an idea of the human waits there for an evaluation.
 
 Usage: collect_state.py [--above project,project,...] [--shared <project>] [--projects <registry>]
        collect_state.py --last-message <session id>
@@ -22,6 +23,7 @@ from functools import cache, cached_property
 from pathlib import Path
 
 WAITING_STATUSES = {"open", "proposed"}
+REQUEST_STATUSES = {"open", "taken", "closed", "discarded"}
 CLAUDE_FOLDER = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
 REGISTRY_NAME = "loom-projects.json"
 RECENT_CHAT_AGE = timedelta(days=14)
@@ -88,7 +90,8 @@ def section_lines(file_text: str, section_title: str) -> list[str]:
 
 
 def row_cells(table_row: str) -> list[str]:
-    return [cell_text.strip() for cell_text in table_row.strip().strip("|").split("|")]
+    row_text = table_row.strip().removeprefix("|").removesuffix("|")
+    return [cell_text.strip() for cell_text in re.split(r"(?<!\\)\|", row_text)]
 
 
 def front_matter(file_text: str) -> dict[str, str]:
@@ -293,6 +296,30 @@ def draft_objects(loom_project: Project) -> list[tuple[Path, str]]:
     return [file_pair for file_pair in file_texts if front_matter(file_pair[1]).get("status") == "draft"]
 
 
+def work_requests(loom_project: Project) -> list[tuple[str, str, str, str]]:
+    """The id, the date, the words and the status of every Request. An empty status marks a row that is not readable."""
+    file_text = read_text(loom_project.root_path / "architecture/architecture-work-requests.md")
+    found_requests = []
+    for table_row in re.findall(r"^\| *RQ\d+\b.*$", file_text, re.M):
+        request_id, request_date, request_words, request_status, *_ = [*row_cells(table_row), "", "", ""]
+        known_status = request_status if request_status in REQUEST_STATUSES else ""
+        found_requests.append((request_id, request_date, request_words, known_status))
+    return found_requests
+
+
+def open_request_count(loom_project: Project) -> int:
+    return sum(request_status == "open" for *_, request_status in work_requests(loom_project))
+
+
+def print_requests(loom_project: Project, line_indent: str = "") -> None:
+    for request_id, request_date, request_words, request_status in work_requests(loom_project):
+        request_reference = f"{loom_project.project_name}·{request_id}"
+        if request_status == "open":
+            print(f"{line_indent}- RQ {request_reference} | {request_date} | {request_words}")
+        elif not request_status:
+            print(f"{line_indent}- UNREADABLE RQ {request_reference} | the row has no valid status")
+
+
 def print_architecture(loom_project: Project) -> None:
     for file_path, file_text, file_header in open_objects(loom_project, "change-requests"):
         blocked_work = file_header.get("blocking", "no")
@@ -301,6 +328,7 @@ def print_architecture(loom_project: Project) -> None:
     for _, file_text, file_header in open_objects(loom_project, "open-questions"):
         question_reference = f"{loom_project.project_name}·{file_header.get('id')}"
         print(f"- OQ {question_reference} | {file_header.get('date')} | {first_heading(file_text)}")
+    print_requests(loom_project)
     for file_path, file_text in draft_objects(loom_project):
         print(f"- DRAFT {file_path.relative_to(loom_project.root_path)} | {first_heading(file_text)}")
 
@@ -314,7 +342,7 @@ def print_project(loom_project: Project, project_tasks: list[Task], task_positio
     print_architecture(loom_project)
 
 
-def print_blocking_only(loom_project: Project, project_tasks: list[Task], task_positions: dict[str, str]) -> None:
+def print_below_threshold(loom_project: Project, project_tasks: list[Task], task_positions: dict[str, str]) -> None:
     open_requests = open_objects(loom_project, "change-requests")
     unplaced_count = sum(task_positions[open_task.task_reference] == "unplaced" for open_task in project_tasks)
     task_counts = f"{len(project_tasks)} open tasks, {unplaced_count} unplaced"
@@ -323,6 +351,7 @@ def print_blocking_only(loom_project: Project, project_tasks: list[Task], task_p
         blocked_work = file_header.get("blocking", "no")
         if blocked_work not in ("", "no"):
             print(f"  - BLOCKING CR {file_path} | blocks {blocked_work} | {first_heading(file_text)}")
+    print_requests(loom_project, line_indent="  ")
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -360,8 +389,10 @@ def print_totals(shown_projects: list[Project], task_positions: dict[str, str]) 
     )
     request_count = sum(len(open_objects(loom_project, "change-requests")) for loom_project in shown_projects)
     question_count = sum(len(open_objects(loom_project, "open-questions")) for loom_project in shown_projects)
+    idea_count = sum(open_request_count(loom_project) for loom_project in shown_projects)
     draft_count = sum(len(draft_objects(loom_project)) for loom_project in shown_projects)
-    print(f"total: {request_count} CR, {question_count} OQ, {draft_count} DRAFT, {unplaced_count} unplaced tasks")
+    architecture_counts = f"{request_count} CR, {question_count} OQ, {idea_count} RQ, {draft_count} DRAFT"
+    print(f"total: {architecture_counts}, {unplaced_count} unplaced tasks")
 
 
 def print_open_work(requested_names: str, registry_path: Path, given_shared: str | None) -> None:
@@ -388,10 +419,10 @@ def print_open_work(requested_names: str, registry_path: Path, given_shared: str
     print_totals([projects_by_name[project_name] for project_name in above_names], task_positions)
     for project_name in above_names:
         print_project(projects_by_name[project_name], tasks_by_project[project_name], task_positions)
-    print("\n# Projects below the threshold: only the counts and what blocks a work")
+    print("\n# Projects below the threshold: only the counts, what blocks a work and the open Requests")
     print_totals([projects_by_name[project_name] for project_name in below_names], task_positions)
     for project_name in below_names:
-        print_blocking_only(projects_by_name[project_name], tasks_by_project[project_name], task_positions)
+        print_below_threshold(projects_by_name[project_name], tasks_by_project[project_name], task_positions)
 
 
 def run_command() -> None:

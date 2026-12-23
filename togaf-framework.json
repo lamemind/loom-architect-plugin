@@ -173,8 +173,13 @@
       "isDeliverable": true,
       "typeDefinition": "la richiesta con cui lo sponsor avvia un ciclo",
       "togafSource": "C220-Part4e §4.2.17",
-      "isEnabled": false,
-      "insteadUse": "una open question, oppure una task"
+      "isEnabled": true,
+      "objectPath": "architecture-work-requests.md",
+      "formatPath": "formats/request-for-architecture-work.md",
+      "indexSummary": "le Request, cioè le idee che l'umano non esegue subito",
+      "useWhen": "l'umano affida un'idea che non esegue subito, in ogni chat e senza valutarla",
+      "avoidWhen": "l'umano chiede di eseguire subito il lavoro, oppure il fatto è emerso da un lavoro e non dall'umano, e allora è una change request",
+      "endsWhen": "l'umano usa il risultato per un lavoro vero, oppure scarta l'idea con un motivo. La riga resta nel file"
     },
     {
       "typeId": "architecture-vision",
@@ -184,8 +189,13 @@
       "isDeliverable": true,
       "typeDefinition": "la descrizione sintetica della target e del suo valore",
       "togafSource": "C220-Part4e §4.2.8",
-      "isEnabled": false,
-      "insteadUse": "il Contesto di un ADR"
+      "isEnabled": true,
+      "objectPath": "architecture-visions/",
+      "formatPath": "formats/architecture-vision.md",
+      "indexSummary": "target e valore di un cambiamento, in sintesi",
+      "useWhen": "la valutazione di una o più Request conclude che serve un cambiamento, e l'umano deve approvarne il risultato atteso prima che venga progettato",
+      "avoidWhen": "basta una decision, che è un ADR, oppure una task. L'identità del progetto si trova in `business-principles-goals-drivers.md`",
+      "endsWhen": "non finisce: a lavoro concluso riporta i link agli oggetti aggiornati"
     },
     {
       "typeId": "statement-of-architecture-work",
@@ -265,8 +275,13 @@
       "isDeliverable": true,
       "typeDefinition": "il documento centrale, con baseline, target e stati intermedi di ogni dominio",
       "togafSource": "C220-Part4e §4.2.3",
-      "isEnabled": false,
-      "insteadUse": "un processo atteso in `landscape/`, una capability oppure i requirement"
+      "isEnabled": true,
+      "objectPath": "architecture-definition-documents/",
+      "formatPath": "formats/architecture-definition-document.md",
+      "indexSummary": "com'è oggi, come sarà e che cosa manca, per una Vision approvata",
+      "useWhen": "l'umano ha approvato una Vision, e il cambiamento riguarda più oggetti",
+      "avoidWhen": "cambia un solo processo, una sola capability o un solo requirement, e allora il cambiamento si descrive in quell'oggetto",
+      "endsWhen": "a lavoro concluso la target viene trasferita in `landscape/`, `capabilities/` e `requirements/`, e il file viene eliminato"
     },
     {
       "typeId": "requirements-specification",
@@ -331,7 +346,7 @@
       "formatPath": "formats/architecture-roadmap.md",
       "indexSummary": "passi scelti dall'umano, nel progetto degli oggetti comuni e in ogni progetto fuori dalla famiglia loom",
       "useWhen": "l'umano ha confermato un work package dopo aver visto i fattori contro, oppure un work package aspetta una condizione",
-      "avoidWhen": "il lavoro è una task singola che l'umano non ha collocato, e allora resta nella lista delle task. Un'idea non ancora valutata non è un work package",
+      "avoidWhen": "il lavoro è una task singola che l'umano non ha collocato, e allora resta nella lista delle task. Un'idea non ancora valutata è una Request",
       "endsWhen": "la riga di un passo viene rimossa quando l'umano usa il risultato per un lavoro vero"
     },
     {
