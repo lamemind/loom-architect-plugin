@@ -19,6 +19,7 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **il framework**, `togaf-framework.json`: le fasi e gli oggetti di TOGAF con la definizione e la fonte, i tipi di oggetto abilitati in questa versione con la loro sede, quando si usa e quando finisce ogni tipo, i passaggi fra un tipo e l'altro, e che cosa usare al posto di un tipo non abilitato
 - **i formati**, `formats/<type>.md`, un file per ogni tipo abilitato, tranne la change request
 - **lo script `scripts/framework.py`**, che stampa l'elenco dei tipi abilitati, la scheda e il formato di un solo tipo, oppure l'indice iniettato
+- **la skill `architecture`**, il comando con cui l'umano dichiara che una chat è di architettura
 - **la skill `state-analysis`**, che l'umano invoca in ogni momento dal progetto con gli oggetti comuni: legge le task, la roadmap, le change request, le open question, le Request aperte e i draft di tutti i progetti del registro, e propone al massimo sette cose da fare. Conserva il journal e la soglia di attenzione in `.state-analysis/`, fuori da git
 - **l'hook `hooks/inject-index.sh`**, che inietta l'indice di `architecture/` all'avvio di ogni session
 - **il contratto del triage**, `triage/contract.md`, che la conversazione di triage di una change request riceve nel primo messaggio: come esamina la change request, gli esiti ammessi, le azioni riservate all'umano, i due output della proposta, e come esegue la risposta dell'umano
@@ -51,6 +52,10 @@ loom-architect-plugin/scripts/framework.py index
 - **il progetto degli oggetti comuni** è quello il cui `architecture/INDEX.md` contiene la riga `**Livello: Strategic Architecture.**`. Lo script lo cerca nel registro `loom-projects.json`, dentro la cartella di Claude Code, e l'indice ne riporta il nome e il path. Quando nessun progetto, o più di uno, dichiara quel livello, la riga non compare
 - **i subagent non ricevono l'indice**: ricevono soltanto la riga di `architecture/INDEX.md`, che il `CLAUDE.md` del progetto importa. La skill `write-object` crea il file e l'import in un progetto che non li ha
 - **senza `python3`** la session riceve la sola riga di `architecture/INDEX.md`
+
+## La chat di architettura
+
+**L'umano dichiara una chat di architettura con `/loom-architect:architecture [tema]`, all'inizio o a metà della chat.** Il comando funziona in ogni client di Claude Code, e solo l'umano può invocarlo. La dichiarazione vale come direttiva a scrivere in `architecture/` fino alla fine della chat, in questo progetto e negli altri progetti del registro che il tema tocca. La skill contiene le fasi, dallo stato attuale ai work package della roadmap, e il controllo prima di concludere.
 
 ## Il triage delle change request
 

@@ -1,6 +1,6 @@
 ---
 name: write-object
-description: Contiene il formato degli oggetti di `architecture/`, cioè nome del file, numero, front matter, sezioni e legami, e dice quando usare ciascun tipo. Va caricata prima di scrivere o modificare un file sotto `architecture/`, compresi `INDEX.md` e la roadmap. Richiede una direttiva esplicita, cioè un DLV `[ARCHITECTURE]`, una richiesta dell'umano o la decisione su una change request, per gli oggetti che la decisione rende obsoleti. Una change request di `architecture/change-requests/` ha una skill propria.
+description: Contiene il formato degli oggetti di `architecture/`, cioè nome del file, numero, front matter, sezioni e legami, e dice quando usare ciascun tipo. Va caricata prima di scrivere o modificare un file sotto `architecture/`, compresi `INDEX.md` e la roadmap. Richiede una direttiva esplicita, cioè un DLV `[ARCHITECTURE]`, una richiesta dell'umano, una chat dichiarata con `/loom-architect:architecture` o la decisione su una change request, per gli oggetti che la decisione rende obsoleti. Una change request di `architecture/change-requests/` ha una skill propria.
 allowed-tools: Bash, Read, Write, Edit, Glob
 ---
 
@@ -9,7 +9,7 @@ allowed-tools: Bash, Read, Write, Edit, Glob
 $ARGUMENTS
 ~~~
 
-**Prima di scrivere verifica di avere una direttiva esplicita**, come prescrive il contratto di `architecture/`. Senza la direttiva non scrivere l'oggetto: il fatto emerso si consegna come change request.
+**Prima di scrivere verifica di avere una direttiva esplicita**, come prescrive il contratto di `architecture/`. In una chat dichiarata con `/loom-architect:architecture` la direttiva vale per ogni oggetto, e non va chiesta di nuovo. Senza la direttiva non scrivere l'oggetto: il fatto emerso si consegna come change request.
 
 ## Il tipo e il suo formato
 
