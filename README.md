@@ -15,8 +15,10 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 
 ## Che cosa contiene
 
-- **la skill `write-object`**, che una session carica prima di scrivere un file sotto `architecture/`: nome del file, numero, front matter, sezioni e legami di ogni oggetto, e i casi in cui una modifica richiede un ADR
+- **la skill `write-object`**, che una session carica prima di scrivere un file sotto `architecture/`: la scelta del tipo, le regole comuni a tutti gli oggetti, come il numero e i legami, e i casi in cui una modifica richiede un ADR
 - **il framework**, `togaf-framework.json`: le fasi e gli oggetti di TOGAF con la definizione e la fonte, i tipi di oggetto abilitati in questa versione con la loro sede, quando si usa e quando finisce ogni tipo, i passaggi fra un tipo e l'altro, e che cosa usare al posto di un tipo non abilitato
+- **i formati**, `formats/<type>.md`, un file per ogni tipo abilitato, tranne la change request
+- **lo script `scripts/framework.py`**, che stampa l'elenco dei tipi abilitati, oppure la scheda e il formato di un solo tipo
 - **la skill `state-analysis`**, che l'umano invoca in ogni momento dal progetto con gli oggetti comuni: legge le task, la roadmap, le change request, le open question e i draft di tutti i progetti del registro, e propone al massimo sette cose da fare. Conserva il journal e la soglia di attenzione in `.state-analysis/`, fuori da git
 - **il template dell'indice**, `templates/INDEX.md`, con il contratto della cartella, gli otto tipi di oggetto e il criterio con cui una decision diventa un ADR
 - **lo script `scripts/install-index.sh`**, che installa l'indice in un progetto
@@ -25,6 +27,17 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **lo script `scripts/check-delegation.py`**, che confronta la soluzione di un triage con la delega dell'umano
 
 Il formato di una change request non appartiene a questo plugin: si trova nel plugin `loom-feedback`.
+
+## I tipi di oggetto
+
+```bash
+loom-architect-plugin/scripts/framework.py types
+loom-architect-plugin/scripts/framework.py format <type>
+```
+
+**`togaf-framework.json` è l'unico elenco dei tipi**, e la skill lo legge attraverso lo script. Un tipo nuovo richiede una riga nel framework, un file in `formats/` e la pubblicazione di una versione. Un passaggio fra due oggetti viene stampato solo quando entrambi i tipi sono abilitati, e un tipo non abilitato indica che cosa usare al suo posto.
+
+Exit code: **0** testo stampato · **1** tipo sconosciuto o non abilitato · **2** argomenti non validi.
 
 ## L'indice in un progetto
 
