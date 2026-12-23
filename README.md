@@ -16,6 +16,7 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 ## Che cosa contiene
 
 - **la skill `write-object`**, che una session carica prima di scrivere un file sotto `architecture/`: nome del file, numero, front matter, sezioni e legami di ogni oggetto, e i casi in cui una modifica richiede un ADR
+- **la skill `state-analysis`**, che l'umano invoca in ogni momento dal progetto con gli oggetti comuni: legge le task, la roadmap, le change request, le open question e i draft di tutti i progetti del registro, e propone al massimo sette cose da fare. Conserva il journal e la soglia di attenzione in `.state-analysis/`, fuori da git
 - **il template dell'indice**, `templates/INDEX.md`, con il contratto della cartella, gli otto tipi di oggetto e il criterio con cui una decision diventa un ADR
 - **lo script `scripts/install-index.sh`**, che installa l'indice in un progetto
 - **il contratto del triage**, `triage/contract.md`, che la conversazione di triage di una change request riceve nel primo messaggio: come esamina la change request, gli esiti ammessi, le azioni riservate all'umano, i due output della proposta, e come esegue la risposta dell'umano
