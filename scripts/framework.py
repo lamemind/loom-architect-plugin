@@ -4,6 +4,8 @@
 Usage:
   framework.py types          the enabled types, with their path, when to use each and when not
   framework.py format <type>  one enabled type: its definition, its transitions and its format
+  framework.py index          the index that the SessionStart hook injects: hooks/index.md, with one row for every
+                              enabled type and the line of the project with the common objects, when there is one
 
 A transition is printed only when both ends are enabled. A part of an enabled object, like the gap analysis in its
 document, counts as enabled, and its transitions are printed with the object that contains it.
@@ -18,6 +20,10 @@ from pathlib import Path
 
 PLUGIN_FOLDER = Path(__file__).resolve().parent.parent
 FRAMEWORK_FILE = PLUGIN_FOLDER / "togaf-framework.json"
+INDEX_FILE = PLUGIN_FOLDER / "hooks" / "index.md"
+
+sys.path.insert(0, str(PLUGIN_FOLDER / "scripts"))  # with -I the folder of the script is not in the path
+from shared_project import SharedProject, find_shared_project  # noqa: E402
 
 
 class Framework:
@@ -87,6 +93,22 @@ def print_format(framework: Framework, object_type: dict) -> None:
         print(f"Il formato si trova nella skill `{object_type['formatSkill']}`, che scrive il file.")
 
 
+def shared_project_line(shared_project: SharedProject | None) -> str:
+    if not shared_project:
+        return ""
+    return (
+        f"Gli oggetti che riguardano più progetti si trovano nel progetto `{shared_project.project_name}`, "
+        f"in `{shared_project.architecture_folder.as_posix()}/`."
+    )
+
+
+def print_index(framework: Framework, shared_project: SharedProject | None) -> None:
+    type_rows = [f"| `{row['objectPath']}` | {row['indexSummary']} |" for row in framework.enabled_types()]
+    index_text = INDEX_FILE.read_text(encoding="utf-8")
+    index_text = index_text.replace("{{OBJECT_TYPES}}", "\n".join(type_rows))
+    print(index_text.replace("{{SHARED_PROJECT}}", shared_project_line(shared_project)).rstrip())
+
+
 def refuse_type(framework: Framework, type_id: str) -> int:
     if type_id in framework.object_types:
         print(f"{type_id} is not enabled, use instead: {framework.object_types[type_id]['insteadUse']}", file=sys.stderr)
@@ -101,6 +123,7 @@ def parse_arguments() -> argparse.Namespace:
     commands = argument_parser.add_subparsers(dest="command_name", required=True)
     commands.add_parser("types")
     commands.add_parser("format").add_argument("type_id", metavar="type")
+    commands.add_parser("index")
     return argument_parser.parse_args()
 
 
@@ -110,6 +133,9 @@ def main() -> int:
     arguments, framework = parse_arguments(), load_framework()
     if arguments.command_name == "types":
         print_types(framework)
+        return 0
+    if arguments.command_name == "index":
+        print_index(framework, find_shared_project())
         return 0
     object_type = framework.object_types.get(arguments.type_id)
     if not object_type or not object_type["isEnabled"]:

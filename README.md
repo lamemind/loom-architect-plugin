@@ -2,7 +2,7 @@
 
 > Stato e requisiti rinviati: cappello privato loom-works · `architecture/requirements/loom-architect.md` — un limite del plugin si registra lì.
 
-Il plugin architect della famiglia loom. In ogni progetto la cartella `architecture/` contiene gli oggetti che durano oltre il lavoro che li ha prodotti: decision, open question, requirement, principle, viewpoint, lesson learned, processi in uso ed esiti delle ricerche, con i nomi di TOGAF 10. Il plugin contiene il formato di questi oggetti, e installa l'indice con cui ogni session del progetto sa che gli oggetti esistono e quando può scriverli.
+Il plugin architect della famiglia loom. In ogni progetto la cartella `architecture/` contiene gli oggetti che durano oltre il lavoro che li ha prodotti: decision, open question, requirement, principle, viewpoint, lesson learned, processi in uso ed esiti delle ricerche, con i nomi di TOGAF 10. Il plugin contiene il formato di questi oggetti, e inietta l'indice con cui ogni session del progetto sa che gli oggetti esistono e quando può scriverli.
 
 La figura che svolge la funzione di architettura non è ancora nel plugin.
 
@@ -18,10 +18,9 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **la skill `write-object`**, che una session carica prima di scrivere un file sotto `architecture/`: la scelta del tipo, le regole comuni a tutti gli oggetti, come il numero e i legami, e i casi in cui una modifica richiede un ADR
 - **il framework**, `togaf-framework.json`: le fasi e gli oggetti di TOGAF con la definizione e la fonte, i tipi di oggetto abilitati in questa versione con la loro sede, quando si usa e quando finisce ogni tipo, i passaggi fra un tipo e l'altro, e che cosa usare al posto di un tipo non abilitato
 - **i formati**, `formats/<type>.md`, un file per ogni tipo abilitato, tranne la change request
-- **lo script `scripts/framework.py`**, che stampa l'elenco dei tipi abilitati, oppure la scheda e il formato di un solo tipo
+- **lo script `scripts/framework.py`**, che stampa l'elenco dei tipi abilitati, la scheda e il formato di un solo tipo, oppure l'indice iniettato
 - **la skill `state-analysis`**, che l'umano invoca in ogni momento dal progetto con gli oggetti comuni: legge le task, la roadmap, le change request, le open question, le Request aperte e i draft di tutti i progetti del registro, e propone al massimo sette cose da fare. Conserva il journal e la soglia di attenzione in `.state-analysis/`, fuori da git
-- **il template dell'indice**, `templates/INDEX.md`, con il contratto della cartella, gli otto tipi di oggetto e il criterio con cui una decision diventa un ADR
-- **lo script `scripts/install-index.sh`**, che installa l'indice in un progetto
+- **l'hook `hooks/inject-index.sh`**, che inietta l'indice di `architecture/` all'avvio di ogni session
 - **il contratto del triage**, `triage/contract.md`, che la conversazione di triage di una change request riceve nel primo messaggio: come esamina la change request, gli esiti ammessi, le azioni riservate all'umano, i due output della proposta, e come esegue la risposta dell'umano
 - **lo script `scripts/triage.py`**, che accoda il triage delle change request indicate o di tutte quelle aperte di un progetto, avvia una conversazione per ciascuna e ne scrive la proposta nella change request, poi inoltra alla conversazione la risposta dell'umano oppure chiude la change request senza la conversazione
 - **lo script `scripts/check-delegation.py`**, che confronta la soluzione di un triage con la delega dell'umano
@@ -33,27 +32,25 @@ Il formato di una change request non appartiene a questo plugin: si trova nel pl
 ```bash
 loom-architect-plugin/scripts/framework.py types
 loom-architect-plugin/scripts/framework.py format <type>
+loom-architect-plugin/scripts/framework.py index
 ```
 
 **`togaf-framework.json` è l'unico elenco dei tipi**, e la skill lo legge attraverso lo script. Un tipo nuovo richiede una riga nel framework, un file in `formats/` e la pubblicazione di una versione. Un passaggio fra due oggetti viene stampato solo quando entrambi i tipi sono abilitati, e un tipo non abilitato indica che cosa usare al suo posto.
 
 Exit code: **0** testo stampato · **1** tipo sconosciuto o non abilitato · **2** argomenti non validi.
 
-## L'indice in un progetto
+## L'indice in una session
+
+**L'hook `SessionStart` inietta l'indice in ogni session di un progetto con `architecture/INDEX.md`**, e negli altri progetti non stampa niente. L'indice contiene il contratto della cartella, la sede e il contenuto di ogni tipo abilitato, e il criterio con cui una decision diventa un ADR. I progetti non ne contengono una copia: un tipo nuovo compare in ogni progetto con l'aggiornamento del plugin.
 
 ```bash
-loom-architect-plugin/scripts/install-index.sh <project-root> [--shared <project>] [--dry-run]
+loom-architect-plugin/scripts/framework.py index
 ```
 
-Lo script scrive `architecture/INDEX.md` e ne aggiunge l'import al `CLAUDE.md` del progetto, che viene creato se manca. Non esegue commit. Con `--dry-run` stampa le modifiche senza scrivere nessun file.
-
-**Il file installato ha due parti.** Il testo che precede `## Questo progetto` appartiene al template, e ogni esecuzione dello script lo riscrive. La sezione `## Questo progetto` contiene le righe proprie del progetto, e lo script non la modifica mai. Per aggiornare l'indice di un progetto dopo una modifica del template si esegue di nuovo lo stesso comando.
-
-- **`--shared <project>`** indica il progetto che contiene gli oggetti comuni a più progetti, e l'indice riceve la riga che lo nomina. Il valore non viene conservato: ogni esecuzione senza l'argomento rimuove la riga
-- **un indice scritto a mano**, cioè senza la sezione `## Questo progetto`, non viene sostituito: lo script termina con exit code 1 e non modifica niente. Chi installa l'indice sposta prima le righe proprie del progetto sotto quella sezione
-- **un file ignorato da git** viene scritto comunque, con una riga `warning:` nell'output
-
-Exit code: **0** indice installato o già aggiornato · **1** il progetto non è pronto, e nessun file è cambiato · **2** argomenti non validi.
+- **il testo** è `hooks/index.md`, e lo script aggiunge le righe dei tipi a partire da `togaf-framework.json`
+- **il progetto degli oggetti comuni** è quello il cui `architecture/INDEX.md` contiene la riga `**Livello: Strategic Architecture.**`. Lo script lo cerca nel registro `loom-projects.json`, dentro la cartella di Claude Code, e l'indice ne riporta il nome e il path. Quando nessun progetto, o più di uno, dichiara quel livello, la riga non compare
+- **i subagent non ricevono l'indice**: ricevono soltanto la riga di `architecture/INDEX.md`, che il `CLAUDE.md` del progetto importa. La skill `write-object` crea il file e l'import in un progetto che non li ha
+- **senza `python3`** la session riceve la sola riga di `architecture/INDEX.md`
 
 ## Il triage delle change request
 
