@@ -45,7 +45,7 @@ Exit code: **0** indice installato o già aggiornato · **1** il progetto non è
 ```bash
 loom-architect-plugin/scripts/triage.py enqueue --project <id> --delegation <delegation-file> \
   --projects <registry.json> --shared <architecture-folder> --shuttle-home <shuttle-folder> \
-  [--dry-run] (<change-request>... | --every-open)
+  [--user-file <choices.json>] [--dry-run] (<change-request>... | --every-open)
 ```
 
 Il comando scrive nella coda dello shuttle, nella lane `triage`, un job per ogni change request, e ogni job avvia una conversazione propria. Con `--dry-run` il comando stampa l'elenco e non scrive niente.
@@ -58,11 +58,12 @@ Una change request può ricevere un triage quando il suo `status` vale `open`, q
 - **`--delegation`** è il file della delega, descritto nella sezione seguente
 - **`--projects`** è il registro dei progetti, un file JSON con la chiave `projects`. Ogni triage può leggere i file di tutti i progetti del registro, ma non la loro storia di git
 - **`--shared`** è la cartella `architecture/` con gli oggetti comuni a più progetti
+- **`--user-file`** è il file con il modello e l'effort che l'utente ha scelto per ogni attività. Senza l'argomento, o senza il file, valgono i default dichiarati in `loom-activities.json`, cioè `claude-opus-5-6` a `medium`
 - **`--shuttle-home`** è la cartella di stato dello shuttle. Senza l'argomento vale la variabile `LOOM_SHUTTLE_HOME`
 
 **Ogni job contiene il path assoluto dello script che lo ha accodato**, quindi i triage usano il contratto della stessa versione del plugin.
 
-Il job esegue `triage.py run`, che avvia una conversazione nel progetto della change request. La conversazione legge soltanto: non ha server MCP, ogni comando che modifica qualcosa viene negato, e le regole `allow` dei settings del progetto non valgono. Il `CLAUDE.md` del progetto resta nel suo contesto.
+Il job esegue `triage.py run`, che avvia una conversazione nel progetto della change request. Ogni turno passa a `claude` il modello e l'effort dell'attività `triage`. La conversazione legge soltanto: non ha server MCP, ogni comando che modifica qualcosa viene negato, e le regole `allow` dei settings del progetto non valgono. Il `CLAUDE.md` del progetto resta nel suo contesto.
 
 **La proposta ha due output.** La conversazione scrive prima in chat il messaggio «Esame della change request», che contiene le evidenze, le alternative scartate, i dubbi e gli altri fatti trovati. Solo dopo restituisce la proposta, quindi un errore trovato durante l'esame viene corretto prima che il file esista. La sezione `## Proposal` della change request contiene ciò che serve a decidere e a eseguire: la sintesi, la soluzione e i testi da scrivere.
 
@@ -90,7 +91,7 @@ loom-architect-plugin/scripts/triage.py answer --project <id> --projects <regist
 loom-architect-plugin/scripts/triage.py close --project <id> --projects <registry.json> --decision approve|leave <change-request>
 ```
 
-- **`answer`** scrive nella lane `triage` il job che inoltra la decisione alla conversazione di triage. Con `approve` il job invia il messaggio di approvazione del contratto, e con `reject` il job chiede una soluzione diversa. Il nome del job precede i nomi dei triage, quindi la lane lo lancia per primo. Il job esegue `triage.py run-answer`, che riprende la conversazione per un turno con il permission mode del progetto, `--permission-mode`, e nega ogni richiesta di permesso. `bypassPermissions` non è ammesso
+- **`answer`** scrive nella lane `triage` il job che inoltra la decisione alla conversazione di triage. Con `approve` il job invia il messaggio di approvazione del contratto, e con `reject` il job chiede una soluzione diversa. Il nome del job precede i nomi dei triage, quindi la lane lo lancia per primo. Il job esegue `triage.py run-answer`, che riprende la conversazione per un turno, con il modello e l'effort con cui ha risposto e con il permission mode del progetto, `--permission-mode`, e nega ogni richiesta di permesso. `bypassPermissions` non è ammesso
 - **`close`** chiude la change request senza la conversazione, con `decided-by: human`. L'umano sceglie `approve` per approvare una proposta con l'esito `archive`, e il comando scrive `triage-review: approved`. L'umano sceglie `leave` per non intervenire, e il comando scrive `triage-review: rejected`. Con `approve` l'outcome riporta, dopo la frase fissa, la sintesi della proposta. Il comando non verifica di nuovo il fatto
 
 L'ultima riga dell'output di `run-answer` vale `closed` quando la conversazione ha chiuso la change request, e `waiting` quando si è fermata con una domanda o senza completare la soluzione: in quel caso la change request resta `proposed`, e l'ultimo messaggio della conversazione compare nell'output. Dopo il turno `run-answer` esegue il push come `run`.

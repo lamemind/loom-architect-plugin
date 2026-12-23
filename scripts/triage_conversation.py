@@ -27,6 +27,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from activity_models import ModelSetting
 from change_request import Proposal
 
 READING_TOOLS = "Read,Grep,Glob,Bash"
@@ -69,9 +70,11 @@ def run_turn(command: list[str], message_text: str, folder: Path, environment: d
     return Turn(result, spent_tokens, completed.returncode != 0 or bool(result.get("is_error")))
 
 
-def answer_conversation(project_root: Path, session_id: str, message_text: str, permission_mode: str) -> Turn:
+def answer_conversation(
+    project_root: Path, session_id: str, message_text: str, permission_mode: str, setting: ModelSetting
+) -> Turn:
     """The answer of the human to the proposal, in a turn without the human: what would ask a permission is denied."""
-    command = ["claude", "-p", "--resume", session_id, "--output-format", "json",
+    command = ["claude", "-p", "--resume", session_id, *setting.launch_options(), "--output-format", "json",
                "--permission-mode", permission_mode, "--permission-prompts", "none"]
     return run_turn(command, message_text, project_root, dict(os.environ))
 
@@ -104,14 +107,14 @@ def read_proposal(output_fields: dict) -> Proposal:
 class TriageConversation:
     def __init__(
         self, project_root: Path, shared_folder: Path, readable_roots: Sequence[Path], delegation_path: Path,
-        title: str, schema: dict
+        title: str, schema: dict, setting: ModelSetting
     ):
         self.session_id = str(uuid.uuid4())
         self.spent_tokens = 0
         self.project_root = project_root
         self.schema_options = ["--json-schema", json.dumps(schema)]
         self.shared_options = [
-            "--output-format", "json", "--name", title,
+            *setting.launch_options(), "--output-format", "json", "--name", title,
             "--setting-sources", "user", "--strict-mcp-config", "--tools", READING_TOOLS,
             "--permission-mode", "dontAsk", "--permission-prompts", "none",
             "--add-dir", str(project_root), str(shared_folder),

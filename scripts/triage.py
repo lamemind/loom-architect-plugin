@@ -76,6 +76,7 @@ from pathlib import Path
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))  # -I leaves out the folder of the script
 
+from activity_models import activity_setting, resumed_setting  # noqa: E402
 from change_request import (  # noqa: E402
     REQUESTS_FOLDER, InvalidRequest, Proposal, RequestChanged, RequestFile, applied_text, human_closed_text,
     proposal_outcome, proposal_summary, proposed_text, read_fields,
@@ -90,6 +91,7 @@ from triage_conversation import (  # noqa: E402
 CONTRACT_PATH = PLUGIN_ROOT / "triage" / "contract.md"
 RESERVED_ACTIONS_HEADER = ["Id", "Azione o caso"]
 TRIAGE_LANE = "triage"
+TRIAGE_ACTIVITY = "triage"
 TIMEOUT_SECONDS = 1800
 MAX_CORRECTIONS = 2
 # The messages that the conversation receives from the job of an answer; the contract of the triage states the first.
@@ -233,6 +235,7 @@ def enqueue_triages(arguments: argparse.Namespace) -> int:
             "command": [
                 str(Path(__file__).resolve()), "run", "--project", project_id, "--delegation", str(arguments.delegation),
                 "--projects", str(arguments.projects), "--shared", str(arguments.shared),
+                *(["--user-file", str(arguments.user_file)] if arguments.user_file else []),
                 request_file.relative_path,
             ],
             "label": f"triage · {project_id}/{request_file.request_slug}",
@@ -320,11 +323,12 @@ def run_triage(arguments: argparse.Namespace) -> int:
         print(f"skipped  {arguments.request}: {reason}")
         return 0
     projects = load_projects(arguments.projects)
+    setting = activity_setting(TRIAGE_ACTIVITY, arguments.user_file)
     conversation = TriageConversation(
         request_file.project_root, arguments.shared, [Path(root).resolve() for root in projects.values()],
         arguments.delegation, f"triage · {request_file.request_slug}",
-        output_schema(case_types, KNOWN_OUTCOMES, reserved_actions))
-    print(f"conversation {conversation.session_id}")
+        output_schema(case_types, KNOWN_OUTCOMES, reserved_actions), setting)
+    print(f"conversation {conversation.session_id}  {setting.model} {setting.effort}")
     try:
         conversation.examine(first_message(contract_text, case_types_section, request_file, projects, arguments))
         proposal = conversation.propose()
@@ -383,9 +387,10 @@ def run_answer(arguments: argparse.Namespace) -> int:
     if not session_id:
         print(f"skipped  {arguments.request}: {reason or 'no conversation of the triage'}")
         return 0
-    print(f"conversation {session_id}")
+    setting = resumed_setting(session_id, TRIAGE_ACTIVITY)
+    print(f"conversation {session_id}  {setting.model} {setting.effort}")
     turn = answer_conversation(request_file.project_root, session_id, ANSWER_MESSAGES[arguments.decision],
-                               arguments.permission_mode)
+                               arguments.permission_mode, setting)
     Path(run_folder, "tokens.txt").write_text(f"{turn.spent_tokens}\n", encoding="utf-8")
     print(str(turn.checked_result().get("result") or "").strip())
     current_text = request_file.read_text()
@@ -426,6 +431,8 @@ def parse_arguments() -> argparse.Namespace:
     triage_arguments = argparse.ArgumentParser(add_help=False, parents=[registry_arguments])
     triage_arguments.add_argument("--delegation", type=absolute_path, required=True, metavar="FILE")
     triage_arguments.add_argument("--shared", type=absolute_path, required=True, metavar="FOLDER")
+    triage_arguments.add_argument("--user-file", type=absolute_path, metavar="FILE",
+                                  help="the model and the effort that the user chose for the activities")
     queue_arguments = argparse.ArgumentParser(add_help=False)
     queue_arguments.add_argument("--shuttle-home", type=absolute_path, default=os.environ.get("LOOM_SHUTTLE_HOME"))
     answer_arguments = argparse.ArgumentParser(add_help=False)
