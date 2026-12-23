@@ -52,7 +52,9 @@ ls architecture/architecture-visions | grep -oE '^AV[0-9]+' | sort -V | tail -1
 grep -oE '^\| RQ[0-9]+' architecture/architecture-work-requests.md | sort -V | tail -1
 grep -rhoE '^\| R[0-9]+|^Ritirati:.*' architecture/requirements | grep -oE 'R[0-9]+' | sort -V | tail -1
 # dopo la scrittura: stampa solo i numeri di requirement doppi
-grep -rhoE '^\| R[0-9]+ ' architecture/requirements | sort | uniq -d
+# awk seleziona le tabelle dei requirement, perché anche una tabella di verifica può cominciare con un id
+awk 'FNR == 1 || /^#/ { table = 0 } /^\| *Id *\| *Requirement *\|/ { table = 1 } table' architecture/requirements/*.md \
+  | grep -oE '^\| R[0-9]+ ' | sort | uniq -d
 ```
 
 ## L'ADR di una modifica
