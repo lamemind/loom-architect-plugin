@@ -1,0 +1,116 @@
+---
+name: state-analysis
+description: Analizza lo stato del lavoro di tutti i progetti, visto dall'architettura, e propone al massimo sette cose da decidere, approvare, lanciare o collocare. Si usa in ogni momento, anche più volte al giorno, dopo la chiusura di un lavoro o l'aggiornamento di un oggetto di architecture/.
+argument-hint: "[progetti sopra la soglia di attenzione, in ordine e separati da virgole]"
+disable-model-invocation: true
+allowed-tools: Bash, Read, Grep, Glob, Write, Edit
+---
+
+# L'analisi dello stato
+
+L'umano vuole sapere che cosa conviene fare adesso. **Scrivi al massimo sette proposte, già verificate, che l'umano può accettare senza aprire un file.** Poche proposte giuste valgono più di sette: un elenco lungo è il fallimento di questa analisi.
+
+**Che cosa proponi dipende dallo stato dell'architettura.** Un draft o una decision mancante che ferma un lavoro viene prima di ogni altra cosa. Quando i work package sono pronti, proponi di avviarli. Quando mancano gli uni e gli altri, proponi un'architettura nuova da cominciare.
+
+La skill si usa dal progetto che contiene gli oggetti comuni a più progetti. Fino alla risposta dell'umano non modificare nessun file, tranne quelli in `.state-analysis/`, nella root del progetto. Se la cartella non esiste, creala con un `.gitignore` che contiene `*`.
+
+Progetti indicati dall'umano: `$ARGUMENTS`
+
+## 1. Raccogli
+
+Se l'umano ha indicato dei progetti, scrivi i loro id in `.state-analysis/attention.txt`, su una riga e separati da virgole: sono i progetti sopra la soglia di attenzione, nel loro ordine. Altrimenti vale il file com'è, e senza il file tutti i progetti sono sopra la soglia.
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/state-analysis/collect_state.py" --above "$(cat .state-analysis/attention.txt 2>/dev/null)"
+```
+
+Lo script stampa per ogni task la posizione: `running`, `roadmap …`, `blocked by …` oppure `unplaced`, cioè da collocare. Accanto a una task compare l'ultima chat delle ultime due settimane, con il suo id. Dei progetti sotto la soglia lo script stampa solo i numeri e le change request che bloccano un lavoro.
+
+Leggi poi `architecture/roadmap.md`, la roadmap di ogni altro progetto sopra la soglia che ne ha una, e `.state-analysis/journal.md`, che contiene le analisi precedenti con le risposte dell'umano.
+
+## 2. Scegli i candidati
+
+Scegli al massimo dodici candidati, in quest'ordine:
+
+1. ciò che ferma un passo aperto della roadmap: una chat che aspetta un via o le risposte a un preflight, un draft, una open question. Un draft e una open question non hanno un field che lo dichiara, quindi cerca nella riga del passo e negli oggetti che nomina ciò che il passo aspetta
+2. ciò che blocca un altro lavoro, anche in un progetto sotto la soglia
+3. una scelta con una scadenza, per esempio una open question da decidere prima di un preflight, o una finestra fra due task che modificano gli stessi file
+4. il passo successivo della roadmap, e un work package pronto
+5. almeno una task `unplaced`, se ne esistono
+
+- **una decisione che richiede un approfondimento** diventa la proposta di una chat di architettura dedicata, e non una scelta da fare al volo
+- **una decisione che chiude più oggetti è una proposta sola**, e viene prima di una decisione che ne chiude uno. Cerca le change request e i draft che hanno la stessa risposta
+- **una change request non bloccante** diventa una proposta solo se riguarda un altro candidato o se fa parte di un gruppo
+- **una task `running`** diventa una proposta solo se aspetta l'umano
+- **per un lavoro fermo da più di un mese** la proposta chiede prima se interessa ancora, e non propone come riprenderlo
+- **un'urgenza richiede una data verificata** su una fonte. Senza la verifica la proposta non la nomina
+- **escludi ciò che il journal esclude**: una proposta rifiutata, finché il suo oggetto non cambia, e una proposta rimandata, finché la data o il segnale non arriva
+
+## 3. Verifica ogni candidato
+
+Lo stato cambia in poche ore, e una proposta superata fa perdere fiducia in tutte le altre. Per ogni candidato:
+
+- **leggi il file** e controlla che sia ancora aperto, che cosa manca per cominciare o per concludere, e se la scelta è già stata presa altrove, per esempio in un ADR
+- **leggi l'ultimo messaggio della sua chat**, se lo script ne riporta una: lo stesso script con `--last-message <id>`. Le domande di un preflight senza risposta si trovano soltanto lì. Non leggere i transcript interi
+- **leggi i commit recenti** che lo riguardano, nel suo repo: `git -C <root> log -8 --format='%h %cs %s'`, e `git -C <root> status --short` per il lavoro non ancora committato
+- **per un lavoro da avviare cerca le collisioni** con le task `running` e con le altre proposte: gli stessi file, lo stesso plugin da pubblicare, lo stesso repo con modifiche non committate, la stessa area di un draft. Controlla se i due task file dichiarano la collisione
+
+Scarta un candidato che non supera la verifica. Se non riesci a verificare un fatto, scrivilo nella proposta. Una ricerca sul web è ammessa solo per controllare una scadenza, con parole generiche e senza dati dell'umano.
+
+## 4. Scrivi le proposte
+
+```markdown
+**Stato del <data e ora>** · <n> progetti sopra la soglia
+
+1. **Decidi** · <progetto>·OQ15 — <la scelta, in parole semplici>
+   <perché adesso, e che cosa sblocca>. <Le alternative e la tua raccomandazione, se è una decisione>. Se rimandi: <che cosa accade>.
+
+Da smaltire: <n> CR · <n> open question · <n> draft · <n> task da collocare. Sotto la soglia: <n> task da collocare, <n> CR.
+```
+
+- **il verbo** è uno fra Decidi, Approva, Progetta, Dai il via, Lancia, Colloca. Progetta propone una chat di architettura. Per una task `unplaced` vale Lancia se raccomandi di cominciarla oggi, e Colloca se raccomandi roadmap, rinvio o eliminazione
+- **i totali** di «Da smaltire» sono nelle righe `total` dello script
+- **al massimo 60 parole per proposta.** L'umano non ricorda gli id: ogni id ha accanto di che cosa si tratta
+- **gli id** hanno la forma `<progetto>·<id>`, fuori dai backtick. Una change request, che non ha un id, riporta il progetto e lo slug
+- **una collisione** viene scritta nella proposta di lancio che riguarda
+- aggiungi una riga sulle anomalie solo se lo script ne segnala: task senza file, dipendenze illeggibili
+
+Concludi con la domanda: «Quali accetti? Per esempio: 1 e 3 sì, 2 no perché…, 4 dopo il 10 gennaio».
+
+## 5. Registra nel journal
+
+Aggiungi l'analisi in fondo a `.state-analysis/journal.md` nello stesso turno delle proposte, e aggiorna gli esiti quando l'umano risponde:
+
+```markdown
+## <AAAA-MM-GG HH:MM>
+
+- P1 | in attesa | Decidi | <progetto>·OQ15 | <la proposta in una riga>
+- Scartata | <progetto>·<id> | <perché non ha superato la verifica>
+- Collisione | <progetto>·T290 con <progetto>·T291 | pubblicano lo stesso plugin | dichiarata da nessuna
+```
+
+- **l'esito** è uno fra `in attesa`, `accettata`, `rimandata a <data o segnale>`, `rifiutata: <motivo>`, `senza risposta`. All'inizio di un'analisi le proposte precedenti ancora `in attesa` diventano `senza risposta`
+- **una collisione** viene registrata anche quando non compare in una proposta, con `dichiarata da entrambe`, `da <task>` oppure `da nessuna`
+- **se l'umano segnala una collisione che non avevi visto**, aggiungi una riga `Collisione mancata`
+
+## 6. Smista le risposte
+
+Questa chat consegna ogni risposta alla chat che svolge il lavoro, e non svolge il lavoro da sé. Consegna soltanto ciò che l'umano ha approvato. Prima rileggi per intero le domande a cui rispondi: se una raccomandazione contraddice qualcosa che l'umano ha detto, lasciala aperta nella consegna e riferiscilo.
+
+Il comando è `loom-deck-headless`. Se non è installato, riporta all'umano quale chat riprendere e il testo da incollare. Quando `.state-analysis/orchestrator.txt` contiene l'id di una task di questo progetto, aggiungi `--orchestrator <id> --orchestrator-root <root di questo progetto>` a ogni consegna: le chat risultano gestite da questa.
+
+```bash
+# una chat che aspetta una risposta: il messaggio arriva da stdin
+loom-deck-headless reply <sessionId> - --root <root del progetto>
+# un lavoro nuovo su una task: preflight, oppure run con i DLV; il contesto arriva da stdin
+loom-deck-headless open T<n> preflight|run [<DLV>] --context - --root <root del progetto>
+# il ritorno: un comando in background per ogni chat, che termina alla fine del turno
+for i in $(seq 12); do loom-deck-headless status <sessionId> --wait 300 --root <root> >/dev/null; [ "$?" -ne 3 ] && break; done; loom-deck-headless status <sessionId> --root <root>
+```
+
+- **il messaggio contiene** le decisioni con le parole dell'umano, i fatti nuovi che la chat non conosce e, sotto un titolo proprio, le conclusioni tue e non dell'umano
+- **un preflight concluso non avvia il run**, a meno che l'umano lo abbia già approvato. La pubblicazione di un plugin o di una versione richiede sempre un via separato
+- **due lavori sugli stessi file** vengono consegnati uno dopo l'altro
+- **una decisione su un oggetto di questo progetto** viene eseguita qui: la risposta dell'umano è la direttiva per la skill `write-object`, e per la skill che scrive e chiude le change request
+- **un lavoro da mettere in roadmap**: mostra prima i fattori contro, cioè i passi già aperti, quelli sulla stessa area e le domande senza risposta
+- **alla fine di un turno** scrivi all'umano una riga con l'esito. Riporta una domanda solo se richiede lui, con la tua raccomandazione, e indica la chat da riprendere se serve ragionare
