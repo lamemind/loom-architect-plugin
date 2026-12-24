@@ -1,4 +1,4 @@
-"""The delegation of the triage: the case types, the rows with a threshold and the decision on a solution.
+"""The delegation of the triage: the case types, the row of every territory and the decision on a solution.
 
 The format of the file and the rule of the decision are in the header of check-delegation.py, the command that a human
 runs on it.
@@ -8,17 +8,15 @@ import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from decimal import Decimal
 from pathlib import Path
 
 CASE_TYPES_HEADER = ["Case type", "Condition"]
-DELEGATION_HEADER = ["Case type", "Territory", "Outcomes", "Threshold"]
+DELEGATION_HEADER = ["Territory", "Outcomes"]
 KNOWN_OUTCOMES = ["archive", "architecture-object", "task", "correction"]
-# The triage has no write permission without the human, and closing the request is the only outcome that needs none.
-EXECUTABLE_OUTCOMES = ["archive"]
+# A task is a new work, which starts only when the human confirms it.
+DELEGABLE_OUTCOMES = ["archive", "correction", "architecture-object"]
 EVERY_PROJECT = "all"
 PROJECT_PREFIX = "project:"
-UNIT_NUMBER = re.compile(r"0(\.[0-9]+)?|1(\.0+)?")
 CASE_TYPE_NAME = re.compile(r"[a-z]+(-[a-z]+)*")
 UNESCAPED_PIPE = re.compile(r"(?<!\\)\|")
 
@@ -29,13 +27,11 @@ class InvalidDelegation(Exception):
 
 @dataclass(frozen=True)
 class DelegationRow:
-    case_type: str
     territory: str
     outcomes: tuple[str, ...]
-    threshold: Decimal | None
 
     def __str__(self) -> str:
-        return f"| {self.case_type} | {self.territory} | {', '.join(self.outcomes)} | {self.threshold} |"
+        return f"| {self.territory} | {', '.join(self.outcomes)} |"
 
 
 @dataclass(frozen=True)
@@ -43,8 +39,8 @@ class Delegation:
     case_types: tuple[str, ...]
     delegation_rows: tuple[DelegationRow, ...]
 
-    def prevailing_row(self, case_type: str, project_id: str) -> DelegationRow | None:
-        rows_by_territory = {row.territory: row for row in self.delegation_rows if row.case_type == case_type}
+    def prevailing_row(self, project_id: str) -> DelegationRow | None:
+        rows_by_territory = {row.territory: row for row in self.delegation_rows}
         return rows_by_territory.get(PROJECT_PREFIX + project_id) or rows_by_territory.get(EVERY_PROJECT)
 
 
@@ -71,12 +67,6 @@ def read_table(file_lines: list[str], table_header: list[str]) -> list[list[str]
             raise InvalidDelegation(f"expected {len(table_header)} cells: {line.strip()}")
         table_rows.append(row_cells)
     return table_rows
-
-
-def parse_unit_number(number_text: str) -> Decimal:
-    if not UNIT_NUMBER.fullmatch(number_text):
-        raise ValueError(f"«{number_text}» is not a number from 0 to 1 with a decimal point")
-    return Decimal(number_text)
 
 
 def parse_case_types(table_rows: list[list[str]]) -> tuple[str, ...]:
@@ -106,24 +96,15 @@ def parse_outcomes(outcomes_text: str) -> tuple[str, ...]:
     for outcome in outcomes:
         if outcome not in KNOWN_OUTCOMES:
             raise InvalidDelegation(f"«{outcome}» is not an outcome: {', '.join(KNOWN_OUTCOMES)}")
-        if outcome not in EXECUTABLE_OUTCOMES:
+        if outcome not in DELEGABLE_OUTCOMES:
             raise InvalidDelegation(f"the triage does not execute the outcome «{outcome}» without the human")
     return outcomes
 
 
-def parse_delegation_row(row_cells: list[str], case_types: tuple[str, ...], project_ids: set[str]) -> DelegationRow:
-    case_type, territory, outcomes_text, threshold_text = row_cells
-    if case_type not in case_types:
-        raise InvalidDelegation(f"the case type «{case_type}» is not in the list of the case types")
+def parse_delegation_row(row_cells: list[str], project_ids: set[str]) -> DelegationRow:
+    territory, outcomes_text = row_cells
     check_territory(territory, project_ids)
-    outcomes = parse_outcomes(outcomes_text)
-    try:
-        threshold = parse_unit_number(threshold_text) if threshold_text else None
-    except ValueError as error:
-        raise InvalidDelegation(f"threshold of «{case_type}», {territory}: {error}") from None
-    if threshold is not None and not outcomes:
-        raise InvalidDelegation(f"«{case_type}», {territory}: a threshold without an outcome")
-    return DelegationRow(case_type, territory, outcomes, threshold)
+    return DelegationRow(territory, parse_outcomes(outcomes_text))
 
 
 def load_projects(registry_path: Path) -> dict[str, str]:
@@ -150,9 +131,9 @@ def load_case_types(delegation_path: Path) -> tuple[tuple[str, ...], str]:
     section_start = max((index for index in heading_indexes if index < table_index), default=0)
     section_end = min((index for index in heading_indexes if index > table_index), default=len(file_lines))
     section_lines = file_lines[section_start:section_end]
-    # Without a heading between the two tables the section would show the thresholds to the triage.
+    # Without a heading between the two tables the section would show the triage what the human delegated.
     if any(split_cells(line) == DELEGATION_HEADER for line in section_lines):
-        raise InvalidDelegation("the case types and the thresholds are in the same section")
+        raise InvalidDelegation("the case types and the delegated outcomes are in the same section")
     return case_types, "\n".join(section_lines).strip()
 
 
@@ -160,28 +141,28 @@ def load_delegation(delegation_path: Path, project_ids: set[str]) -> Delegation:
     file_lines = read_delegation_lines(delegation_path)
     case_types = parse_case_types(read_table(file_lines, CASE_TYPES_HEADER))
     delegation_rows = tuple(
-        parse_delegation_row(row_cells, case_types, project_ids)
+        parse_delegation_row(row_cells, project_ids)
         for row_cells in read_table(file_lines, DELEGATION_HEADER)
     )
-    row_keys = [(row.case_type, row.territory) for row in delegation_rows]
-    for case_type, territory in row_keys:
-        if row_keys.count((case_type, territory)) > 1:
-            raise InvalidDelegation(f"more than one row for «{case_type}», {territory}")
+    territories = [row.territory for row in delegation_rows]
+    for territory in territories:
+        if territories.count(territory) > 1:
+            raise InvalidDelegation(f"more than one row for {territory}")
     return Delegation(case_types, delegation_rows)
 
 
 def refusal_reason(
-    row: DelegationRow | None, outcome: str, confidence: Decimal, reserved_actions: Sequence[str]
+    row: DelegationRow | None, outcome: str, reserved_actions: Sequence[str], is_blocking: bool
 ) -> str:
     """Why the solution waits for the human; empty when the delegation covers it."""
     if reserved_actions:
         return f"the solution has actions reserved to the human: {', '.join(reserved_actions)}"
+    if is_blocking:
+        return "the change request is blocking: a session waits for the decision of who guides it"
     if row is None:
-        return "no row for this case type and this project"
-    if row.threshold is None:
-        return f"the row of «{row.case_type}», {row.territory} has no threshold"
+        return "no row for this project"
+    if not row.outcomes:
+        return f"the row {row.territory} has no outcome, and excludes the project"
     if outcome not in row.outcomes:
-        return f"the row of «{row.case_type}», {row.territory} does not name the outcome {outcome}"
-    if confidence <= row.threshold:
-        return f"the confidence {confidence} is not greater than the threshold {row.threshold}"
+        return f"the row {row.territory} does not name the outcome {outcome}"
     return ""

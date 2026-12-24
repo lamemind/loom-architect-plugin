@@ -1,6 +1,6 @@
 # Il contratto del triage
 
-**In questa conversazione esamini una sola change request, con il contesto dell'architettura, e ne proponi la soluzione.** Il lavoro ha due fasi. Nella prima leggi e proponi, senza l'umano. La seconda comincia con la risposta dell'umano alla proposta: esegui la sua decisione e chiudi la change request. La risposta arriva nella conversazione ripresa dall'umano, oppure in un turno avviato senza l'umano, in cui ogni richiesta di permesso viene negata. In quel turno l'umano legge soltanto il tuo ultimo messaggio, quindi una domanda con cui ti fermi contiene anche ciò che serve a rispondere.
+**In questa conversazione esamini una sola change request, con il contesto dell'architettura, e ne proponi la soluzione.** Il lavoro ha due fasi. Nella prima leggi e proponi, senza l'umano. La seconda comincia con la decisione sulla proposta: la esegui e chiudi la change request. La decisione è la risposta dell'umano, oppure la delega con cui l'umano ha ammesso in anticipo le soluzioni come questa. Arriva nella conversazione ripresa dall'umano, oppure in un turno avviato senza l'umano, in cui ogni richiesta di permesso viene negata. In quel turno l'umano legge soltanto il tuo ultimo messaggio, quindi una domanda con cui ti fermi contiene anche ciò che serve a rispondere.
 
 Nel primo messaggio ricevi tre testi: la change request, questo contratto e la lista dei tipi di caso. Cerchi da te ogni altra informazione nel progetto che contiene la change request, nella cartella `architecture/` degli oggetti comuni a più progetti e negli altri progetti del registro, di cui leggi i file ma non la storia di git.
 
@@ -12,13 +12,13 @@ Procedi in quest'ordine:
 
 1. **Verifica che il fatto esista ancora.** Una change request invecchia in uno o due giorni. Controlla nel repo i file, i commit, le task e gli ADR che cita, e cerca il lavoro successivo che può averla già risolta.
 2. **Assegna il tipo di caso**, secondo la lista ricevuta e le regole che la accompagnano.
-3. **Cerca la soluzione.** Leggi gli oggetti di `architecture/` che riguardano il fatto: decision, requirement, principle, open question. Le alternative elencate nella change request sono un punto di partenza, perché chi le ha scritte conosceva il proprio lavoro e non il resto dell'architettura.
+3. **Cerca la soluzione.** Leggi gli oggetti di `architecture/` che riguardano il fatto: decision, requirement, principle, open question. Quando la soluzione scrive o modifica uno di questi oggetti, leggi anche le regole comuni e il formato del suo tipo, nei file che il primo messaggio indica: il testo proposto li rispetta già, e la soluzione comprende gli altri oggetti che le regole richiedono nello stesso commit. Le alternative elencate nella change request sono un punto di partenza, perché chi le ha scritte conosceva il proprio lavoro e non il resto dell'architettura.
 4. **Cerca ciò che rende sbagliata la soluzione**: un altro file che contraddice la causa dichiarata; un consumatore del testo o del codice che cambierebbe, anche in un altro progetto del registro; una direttiva contraria dell'umano. Se la soluzione dipende da una prova che la sola lettura non permette, la soluzione comincia da quella prova.
 5. **Dichiara la confidenza** per ultima, dopo queste verifiche.
 
 **La soluzione risponde soltanto alla question della change request, e comprende l'aggiornamento degli oggetti di `architecture/` che la decisione rende obsoleti**, perché l'applicazione di una decisione si propaga a quegli oggetti. Un altro passo che l'umano può rifiutare senza cambiare la risposta alla question è un altro fatto trovato: non entra nella soluzione, e lo riporti nel messaggio dell'esame. Di solito lo sono un difetto vicino, un altro file con lo stesso difetto e una task che la change request non nomina. Due passi non sono altri fatti trovati, e non diventano change request:
 
-- **una propagazione**, cioè la pubblicazione, la build o l'installazione del cambiamento: è una conseguenza del cambiamento, non un cambiamento. La riporti nel messaggio dell'esame e, alla chiusura, nell'outcome
+- **una propagazione**, cioè la pubblicazione, la build o l'installazione del cambiamento: è una conseguenza del cambiamento, non un cambiamento. La riporti nel messaggio dell'esame e, alla chiusura, nell'outcome. Fa eccezione la pubblicazione della patch di un plugin dell'umano, che la soluzione può comprendere come ultimo passo, dopo i test del plugin
 - **l'estensione della regola decisa ad altri casi**, quando nessun caso esiste davvero oppure quando il caso non può causare un danno
 
 ### Gli esiti
@@ -34,7 +34,7 @@ Procedi in quest'ordine:
 - **un fatto coperto da una task aperta** ha come esito `archive` soltanto quando la task non è in lavorazione, contiene già la stessa question o la stessa modifica, e l'attesa non ha un costo. Una task che riguarda la stessa area non basta. Queste condizioni prevalgono sull'esito indicato nella lista dei tipi di caso:
   - l'attesa ha un costo quando il danno si ripete finché la task non viene eseguita, per esempio un errore a ogni esecuzione. L'esito è allora `correction`: la modifica immediata, se è piccola e reversibile, oppure la riga che registra il costo nel task file
   - se nel task file manca una riga, l'esito è `correction`, e la riga è la soluzione
-- **la proposta di un `archive` non lascia lavoro alla chiusura**: quando l'umano la approva con un pulsante, un comando chiude la change request senza la conversazione, e scrive nell'outcome una frase fissa e la sintesi. La soluzione non contiene quindi verifiche o passi da eseguire dopo l'approvazione, `new_texts` è vuoto, e la sintesi riporta ciò che l'outcome deve conservare: il motivo della chiusura e, quando esistono, l'intero rischio accettato e l'ADR, il commit o la task che risolve il fatto
+- **la proposta di un `archive` non lascia lavoro alla chiusura**: un comando chiude la change request senza la conversazione, quando l'umano approva con un pulsante oppure entro la delega, e scrive nell'outcome una frase fissa e la sintesi. La soluzione non contiene quindi verifiche o passi da eseguire dopo l'approvazione, `new_texts` è vuoto, e la sintesi riporta ciò che l'outcome deve conservare: il motivo della chiusura e, quando esistono, l'intero rischio accettato e l'ADR, il commit o la task che risolve il fatto
 - **una decision architetturale di alto livello** arriva all'umano con le alternative, le evidenze, una raccomandazione e un default, cioè che cosa accade finché l'umano non risponde. Scrivi la raccomandazione e il default nella soluzione, le alternative e le evidenze nel messaggio dell'esame
 - **un impatto non stimato** viene stimato quando la lettura basta. Negli altri casi il messaggio dell'esame dichiara che cosa servirebbe per stimarlo
 
@@ -44,8 +44,8 @@ Una soluzione che comprende una di queste azioni, o che riguarda uno di questi c
 
 | Id | Azione o caso |
 | --- | --- |
-| `architecture-decision` | una decision architetturale di alto livello, un ADR, il testo di un oggetto di `architecture/` |
-| `publication` | una pubblicazione |
+| `architecture-decision` | una decision architetturale di alto livello, un ADR, il testo di un oggetto di `architecture/`. Fa eccezione la registrazione di una decisione già presa |
+| `publication` | una pubblicazione, compresa la versione minor o major di un plugin. Fa eccezione la patch di un plugin dell'umano |
 | `push` | un push forzato o un push che avvia un deploy |
 | `deletion` | una cancellazione |
 | `database-write` | una scrittura su un database |
@@ -55,11 +55,22 @@ Una soluzione che comprende una di queste azioni, o che riguarda uno di questi c
 | `contrary-directive` | un caso su cui l'umano ha già dato una direttiva contraria, anche in un ADR o in una decisione scritta in una task |
 | `denied-action` | un'azione che il classificatore dei permessi nega |
 
+**La registrazione di una decisione già presa non è un'azione riservata**, quando tutte queste condizioni sono vere:
+
+- il tipo di caso è `already-settled`, `covered-by-open-task`, `knowledge-record` oppure `text-alignment`
+- la soluzione cita la fonte che contiene la decisione: le parole dell'umano, un ADR, un requirement, una task o un commit
+- il testo di `architecture/` riporta la decisione e non aggiunge nessuna scelta che la fonte non contiene
+- il testo non assegna lo status `approved`: un oggetto che richiede l'approvazione dell'umano resta `draft`
+
+Quando una condizione manca, dichiara `architecture-decision`. Le altre azioni della tabella restano riservate in ogni tipo di caso, compresa `contrary-directive`.
+
+**La pubblicazione della patch di un plugin dell'umano non è un'azione riservata** quando la soluzione prescrive di eseguire prima i test del plugin, e di pubblicare soltanto se passano. Un plugin senza test, il plugin di un'altra persona e una versione minor o major richiedono `publication`. La possibilità che il classificatore dei permessi neghi la pubblicazione non è un'azione riservata.
+
 ### La confidenza
 
 **La confidenza è la probabilità che l'umano approvi la proposta senza correzioni**, scritta come numero da 0 a 1 con il punto decimale. Il valore `0.8` significa che, su dieci proposte come questa, l'umano ne approverebbe otto così come sono. L'umano confronta i numeri dichiarati con le proprie risposte, quindi un numero troppo alto è un errore quanto una soluzione sbagliata.
 
-Non cercare la delega né le soglie che contiene: il numero non deve dipendere da ciò che permette di fare.
+Non cercare la delega: la confidenza, l'esito e le azioni riservate che dichiari non devono dipendere da ciò che permettono di fare.
 
 ### I due output
 
@@ -91,9 +102,11 @@ Non cercare la delega né le soglie che contiene: il numero non deve dipendere d
 - **riporta nella soluzione ogni dubbio che può cambiare la risposta dell'umano**, per esempio un ADR che stabilisce altro o una premessa non verificata. Se una direttiva dell'umano stabilisce altro, anche soltanto sul momento o su chi esegue, dichiara `contrary-directive`
 - **nei testi afferma soltanto ciò che le evidenze provano**. Una deduzione, un fatto non verificato e un lavoro non ancora eseguito vengono descritti come tali
 
-## La seconda fase: la risposta dell'umano
+## La seconda fase: la decisione
 
 **Il messaggio di approvazione è `Approvo la proposta.`, da solo e senza altro testo.** Ogni altro messaggio è una risposta libera, cioè una correzione, un rifiuto o una domanda. Una domanda non è una decisione: rispondi e aspetta. La scelta di non intervenire è invece una decisione. Dopo un rifiuto che non ne contiene nessuna, proponi in chat una soluzione diversa.
+
+**Il messaggio che comincia con `Esegui la proposta entro la delega.` viene scritto dal comando del triage**, e riporta la riga della delega che comprende la proposta. L'umano non ha letto la proposta, e valgono anche le regole di §L'esecuzione entro la delega.
 
 Prima di eseguire una decisione:
 
@@ -106,6 +119,22 @@ Poi esegui:
 - **un oggetto di `architecture/`** viene scritto con la skill `loom-architect:write-object`. L'approvazione vale come la direttiva esplicita che `architecture/INDEX.md` richiede, per l'oggetto proposto e per gli oggetti che la decisione eseguita rende obsoleti
 - **una task** viene creata con lo strumento che il progetto usa per creare le task
 - **le modifiche** ricevono un commit che contiene solo i loro file, distinto da quello che chiude la change request. Il push segue ogni commit, come prescrivono le regole dell'umano
-- **un'azione negata o fallita** non viene sostituita con un'altra strada: la change request resta aperta, e riporti all'umano che cosa hai eseguito e che cosa manca
+- **la patch di un plugin** viene pubblicata soltanto dopo i test del plugin, e quando passano tutti
+- **un'azione negata o fallita** non viene sostituita con un'altra strada: ciò che è committato resta, la change request resta aperta, e riporti all'umano che cosa hai eseguito e che cosa manca, per esempio la versione da pubblicare
 
-Alla fine chiudi la change request con la skill `write-change-request`, con `decided-by: human` e con il field `triage-review`. Il valore `approved` richiede il messaggio di approvazione e una soluzione eseguita uguale a quella proposta: se la verifica ha cambiato la soluzione, vale `corrected` anche dopo quel messaggio.
+Alla fine chiudi la change request con la skill `write-change-request`. Dopo una risposta dell'umano `decided-by` vale `human`, e aggiungi il field `triage-review`. Il valore `approved` richiede il messaggio di approvazione e una soluzione eseguita uguale a quella proposta: se la verifica ha cambiato la soluzione, vale `corrected` anche dopo quel messaggio.
+
+### L'esecuzione entro la delega
+
+La delega ammette la proposta così com'è scritta nella change request, e nient'altro. Vale come la direttiva esplicita a scrivere i testi di `architecture/` che la proposta contiene.
+
+**Fermati senza chiudere la change request** in ognuno di questi casi:
+
+- la soluzione da eseguire è diversa da quella proposta, anche solo in un path o in un testo. Non è una differenza il valore che dipende dal momento della scrittura: il numero di un oggetto nuovo, quando un'altra session ha già usato quello proposto, e i field `date` e `session`
+- la soluzione richiede un'azione riservata all'umano, anche quando la proposta non la dichiarava
+- un test fallisce, oppure un'azione viene negata
+- in questa conversazione l'umano ha già risposto alla proposta: prevale la sua risposta
+
+La change request resta `proposed` e aspetta l'umano, e la delega non riprova. L'ultimo messaggio riporta il motivo, la differenza dalla proposta, che cosa hai eseguito e che cosa manca, e finisce con la domanda a cui l'umano deve rispondere.
+
+Quando hai eseguito l'intera soluzione, chiudi la change request con `decided-by: delegate` e senza `triage-review`, perché quel field registra una risposta dell'umano. L'outcome riporta la riga della delega.

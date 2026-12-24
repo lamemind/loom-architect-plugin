@@ -10,12 +10,13 @@ Nothing that the conversation asks can write, also in a project whose settings a
   not know as a read
 - the settings of the project are left out, because an allow rule of theirs would win over that. Its CLAUDE.md comes
   back as the one of an additional folder
-- the other projects are open through a Read rule, which also covers Grep, Glob and the shell commands that read a file,
-  and nothing else. As additional folders they would bring the CLAUDE.md of every project into the context
+- the other projects and the formats of this plugin are open through a Read rule, which also covers Grep, Glob and the
+  shell commands that read a file, and nothing else. As additional folders they would bring the CLAUDE.md of every
+  project into the context
 
 The options hold for the first phase alone: whoever resumes the conversation to answer gives it its own. A job of the
-shuttle that brings the answer of the human (answer_conversation) gives the permission mode of the project, and denies
-whatever would ask a permission, because nobody is there to give it.
+shuttle that brings the answer of the human, or executes the proposal under the delegation (answer_conversation), gives
+the permission mode of the project, and denies whatever would ask a permission, because nobody is there to give it.
 """
 
 import json
@@ -73,7 +74,7 @@ def run_turn(command: list[str], message_text: str, folder: Path, environment: d
 def answer_conversation(
     project_root: Path, session_id: str, message_text: str, permission_mode: str, setting: ModelSetting
 ) -> Turn:
-    """The answer of the human to the proposal, in a turn without the human: what would ask a permission is denied."""
+    """The decision on the proposal, in a turn without the human: what would ask a permission is denied."""
     command = ["claude", "-p", "--resume", session_id, *setting.launch_options(), "--output-format", "json",
                "--permission-mode", permission_mode, "--permission-prompts", "none"]
     return run_turn(command, message_text, project_root, dict(os.environ))
@@ -119,7 +120,8 @@ class TriageConversation:
             "--permission-mode", "dontAsk", "--permission-prompts", "none",
             "--add-dir", str(project_root), str(shared_folder),
             "--allowedTools", *(f"Read(/{readable_root}/**)" for readable_root in readable_roots),
-            # The triage declares its confidence without knowing the thresholds. A denial wins over the rule above.
+            # The triage declares the actions reserved to the human without knowing what the human delegated. A denial
+            # wins over the rule above.
             "--disallowedTools", f"Read(/{delegation_path})", f"Bash(*{delegation_path.name}*)",
         ]
 

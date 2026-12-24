@@ -22,8 +22,8 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **la skill `architecture`**, il comando con cui l'umano dichiara che una chat è di architettura
 - **la skill `state-analysis`**, che l'umano invoca in ogni momento dal progetto con gli oggetti comuni: legge le task, la roadmap, le change request, le open question, le Request aperte e i draft di tutti i progetti del registro, e propone al massimo sette cose da fare. Conserva il journal e la soglia di attenzione in `.state-analysis/`, fuori da git
 - **l'hook `hooks/inject-index.sh`**, che inietta l'indice di `architecture/` all'avvio di ogni session
-- **il contratto del triage**, `triage/contract.md`, che la conversazione di triage di una change request riceve nel primo messaggio: come esamina la change request, gli esiti ammessi, le azioni riservate all'umano, i due output della proposta, e come esegue la risposta dell'umano
-- **lo script `scripts/triage.py`**, che accoda il triage delle change request indicate o di tutte quelle aperte di un progetto, avvia una conversazione per ciascuna e ne scrive la proposta nella change request, poi inoltra alla conversazione la risposta dell'umano oppure chiude la change request senza la conversazione
+- **il contratto del triage**, `triage/contract.md`, che la conversazione di triage di una change request riceve nel primo messaggio: come esamina la change request, gli esiti ammessi, le azioni riservate all'umano, i due output della proposta, e come esegue la risposta dell'umano oppure la proposta che la delega comprende
+- **lo script `scripts/triage.py`**, che accoda il triage delle change request indicate o di tutte quelle aperte di un progetto, avvia una conversazione per ciascuna e ne scrive la proposta nella change request, poi fa eseguire alla conversazione le soluzioni che la delega comprende, le inoltra la risposta dell'umano oppure chiude la change request senza la conversazione
 - **lo script `scripts/check-delegation.py`**, che confronta la soluzione di un triage con la delega dell'umano
 
 Il formato di una change request non appartiene a questo plugin: si trova nel plugin `loom-feedback`.
@@ -62,7 +62,7 @@ loom-architect-plugin/scripts/framework.py index
 ```bash
 loom-architect-plugin/scripts/triage.py enqueue --project <id> --delegation <delegation-file> \
   --projects <registry.json> --shared <architecture-folder> --shuttle-home <shuttle-folder> \
-  [--user-file <choices.json>] [--dry-run] (<change-request>... | --every-open)
+  [--user-file <choices.json>] [--project-settings <path>] [--dry-run] (<change-request>... | --every-open)
 ```
 
 Il comando scrive nella coda dello shuttle, nella lane `triage`, un job per ogni change request, e ogni job avvia una conversazione propria. Con `--dry-run` il comando stampa l'elenco e non scrive niente.
@@ -76,6 +76,7 @@ Una change request può ricevere un triage quando il suo `status` vale `open`, q
 - **`--projects`** è il registro dei progetti, un file JSON con la chiave `projects`. Ogni triage può leggere i file di tutti i progetti del registro, ma non la loro storia di git
 - **`--shared`** è la cartella `architecture/` con gli oggetti comuni a più progetti
 - **`--user-file`** è il file con il modello e l'effort che l'utente ha scelto per ogni attività. Senza l'argomento, o senza il file, valgono i default dichiarati in `loom-activities.json`, cioè `claude-opus-5-6` a `medium`
+- **`--project-settings`** è il path, dalla root di ogni progetto, del file JSON la cui chiave `permissionMode` contiene il permission mode delle conversazioni del progetto. Un'esecuzione entro la delega lavora con quel mode. Senza l'argomento, il file o la chiave vale `manual`, e lo stesso vale con `bypassPermissions`: con `manual` la conversazione non può scrivere, quindi si ferma e la change request aspetta l'umano
 - **`--shuttle-home`** è la cartella di stato dello shuttle. Senza l'argomento vale la variabile `LOOM_SHUTTLE_HOME`
 
 **Ogni job contiene il path assoluto dello script che lo ha accodato**, quindi i triage usano il contratto della stessa versione del plugin.
@@ -89,14 +90,26 @@ L'ultima riga dell'output del job riporta l'esito:
 | Esito | Significato |
 | --- | --- |
 | `proposed` | la proposta è nella change request, che riceve lo `status` `proposed` e aspetta la risposta dell'umano |
-| `applied` | la delega ammetteva la soluzione, e la change request è chiusa con `decided-by: delegate` |
+| `applied` | la delega comprendeva l'archiviazione, e la change request è chiusa con `decided-by: delegate` |
+| `delegated` | la delega comprende la soluzione: la proposta è nella change request, e un job nuovo la fa eseguire alla conversazione |
 | `skipped` | lo `status` della change request non valeva più `open`, oppure il file aveva modifiche non committate |
 | `discarded` | un'altra session ha modificato la change request durante il triage, e la proposta è stata scartata |
 | `refused` | un hook ha rifiutato il commit anche dopo due correzioni del testo, e il file è quello di prima |
 
-Dopo `proposed` e `applied` il comando esegue il push in ogni progetto, e la riga riporta se il commit è stato pubblicato. Un push rifiutato non viene forzato né ripetuto, e il job non fallisce, anche quando il progetto non ha un remote raggiungibile. Il push pubblica anche gli altri commit locali del branch.
+Dopo `proposed`, `applied` e `delegated` il comando esegue il push in ogni progetto, e la riga riporta se il commit è stato pubblicato. Un push rifiutato non viene forzato né ripetuto, e il job non fallisce, anche quando il progetto non ha un remote raggiungibile. Il push pubblica anche gli altri commit locali del branch.
 
 Ogni commit contiene il solo file della change request. Dopo `discarded`, `refused` o un guasto la change request può essere accodata di nuovo.
+
+## L'esecuzione entro la delega
+
+**Quando la delega comprende una soluzione con l'esito `correction` o `architecture-object`, `run` accoda subito dopo la proposta il job che la esegue.** Il job esegue `triage.py run-answer --decision delegate`, che riprende la conversazione di triage con il messaggio della delega stabilito dal contratto e con la riga che comprende la proposta. Il suo nome segue quelli delle risposte dell'umano e precede quelli dei triage. Il motivo per cui una soluzione non è delegata compare nell'output di `run`, dopo `not delegated:`.
+
+La conversazione verifica di nuovo il fatto e la soluzione, la esegue, e chiude la change request con `decided-by: delegate` e senza `triage-review`. La change request resta `proposed` e aspetta l'umano, e il comando non riprova, in questi casi:
+
+- la soluzione da eseguire è diversa da quella proposta, un test fallisce o un'azione viene negata: l'ultima riga vale `waiting`, e il motivo è nell'ultimo messaggio della conversazione
+- il job termina per un guasto
+
+Una change request che la conversazione chiude con un altro `decided-by`, o con `triage-review`, fa terminare il job con exit code 1, perché registrerebbe una risposta che l'umano non ha dato.
 
 ## La risposta dell'umano
 
@@ -122,9 +135,21 @@ Exit code di `enqueue`: **0** job scritti o elencati · **2** argomenti, registr
 ```bash
 loom-architect-plugin/scripts/check-delegation.py validate <delegation-file> --projects <registry.json>
 loom-architect-plugin/scripts/check-delegation.py decide <delegation-file> --projects <registry.json> --project <id> \
-  --case-type <type> --outcome <outcome> --confidence <number> [--reserved-action <id>]...
+  --outcome <outcome> [--blocking] [--reserved-action <id>]...
 ```
 
-La delega è un file markdown dell'umano, che si trova fuori dal plugin e contiene i tipi di caso e le soglie. Il formato delle sue due tabelle è descritto nell'header dello script. Con `decide` lo script termina con exit code 0 soltanto quando la delega permette al triage di applicare la soluzione senza l'umano: la confidenza supera la soglia del tipo di caso, l'esito è ammesso e la soluzione non comprende azioni riservate all'umano. Con `validate` controlla il solo formato.
+La delega è un file markdown dell'umano, che si trova fuori dal plugin e contiene la lista dei tipi di caso e la tabella degli esiti delegati, con una riga per territorio:
+
+```markdown
+| Territory | Outcomes |
+| --- | --- |
+| `all` | archive, correction, architecture-object |
+| `project:<id>` |  |
+```
+
+- **il territorio** vale `all` oppure `project:<id>`, con un id del registro. La riga di un progetto prevale su `all`, e una riga senza esiti esclude il progetto
+- **gli esiti** ammessi sono `archive`, `correction` e `architecture-object`
+
+Con `decide` lo script termina con exit code 0 soltanto quando la delega permette al triage di applicare la soluzione senza l'umano: la riga che vale per il progetto contiene l'esito, la soluzione non comprende azioni riservate all'umano e la change request non è bloccante. Il tipo di caso e la confidenza non decidono. Con `validate` controlla il solo formato.
 
 Exit code: **0** soluzione delegata, o file valido · **1** soluzione non delegata · **2** argomenti o delega non validi. Una delega con una riga sbagliata non delega niente.
