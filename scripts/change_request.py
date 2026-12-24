@@ -190,6 +190,11 @@ class RequestFile:
         completed = self.run_git("show", f"HEAD:./{self.relative_path}")
         return completed.stdout.decode("utf-8") if completed.returncode == 0 else ""
 
+    def commit_time(self) -> int:
+        """When the last commit of the file was made, in seconds; 0 when no commit holds it."""
+        completed = self.run_git("log", "-1", "--format=%ct", "--", self.relative_path)
+        return int(completed.stdout) if completed.returncode == 0 and completed.stdout.strip() else 0
+
     @property
     def fields(self) -> dict[str, str]:
         return read_fields(self.original_text)

@@ -2,9 +2,9 @@
 """The triage of the change requests: one conversation for each request, which writes a proposal in its file.
 
 Usage:
-  triage.py enqueue --project <id> --delegation <file> --projects <registry.json> --shared <folder>
+  triage.py enqueue --delegation <file> --projects <registry.json> --shared <folder>
                     [--project-settings <path>] [--shuttle-home <folder>] [--dry-run]
-                    (<request>... | --every-open)
+                    (--project <id> (<request>... | --every-open) | --every-project)
   triage.py run --project <id> --delegation <file> --projects <registry.json> --shared <folder>
                 [--project-settings <path>] <request>
   triage.py answer --project <id> --projects <registry.json> --decision approve|reject [--permission-mode <mode>]
@@ -27,6 +27,11 @@ it has none, when it is neither in the queue nor running, and when it has no cha
 named requests nothing is written when one of them cannot receive it. --every-open takes every request of the project
 that can, and prints the open ones that it leaves out. --dry-run prints the list and writes nothing.
 
+--every-project does the same in every project of the registry, and is made to run again and again without the human.
+It also leaves out a request whose last triage ended without a proposal, for any reason, until a commit changes the
+file: the same fault would come back at every run. The human enqueues such a request by naming it, or its project. A
+project that cannot be read is printed as `unreadable`, and does not stop the others.
+
 `run` is the job. It works in the project that holds the request, the working directory, and only as a job of the
 shuttle, so that every triage shows among the executions:
 
@@ -38,10 +43,10 @@ shuttle, so that every triage shows among the executions:
 3. when somebody closed or changed the request in the meantime the proposal is dropped: `discarded`
 4. when the delegation allows an `archive`, which needs no other change, the request is closed with the row that allows
    it: `applied`
-5. otherwise the proposal is written with the status `proposed`. When the delegation allows its outcome, a new job brings
-   it to the conversation, which executes it: `delegated`. In every other case the proposal waits for the human:
-   `proposed`. The same happens, with the reason in the proposal, when the commit of the point 4 is refused, and when the
-   file of the delegation has a wrong row
+5. otherwise the proposal is written with the status `proposed`. When the delegation allows its outcome, a new job
+   brings it to the conversation, which executes it: `delegated`. In every other case the proposal waits for the human:
+   `proposed`. The same happens, with the reason in the proposal, when the commit of the point 4 is refused, and when
+   the file of the delegation has a wrong row
 6. a hook that refuses the commit of a proposal sends its message back to the conversation, which writes the texts
    again up to MAX_CORRECTIONS times; after that the job ends with `refused`, and the file is the original one
 7. after `applied`, `delegated` and `proposed` the commit is pushed, in every project, as the versioning rules of the
@@ -84,6 +89,7 @@ import sys
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))  # -I leaves out the folder of the script
@@ -131,6 +137,12 @@ DEFAULT_PERMISSION_MODE = "manual"
 
 class WrongUsage(Exception):
     """The command cannot start with these arguments."""
+
+
+class EndedTriage(NamedTuple):
+    """An execution of the shuttle, in the order of its start."""
+    start_time: float
+    run_id: str
 
 
 # <editor-fold desc="enqueue">
@@ -191,21 +203,71 @@ def named_requests(
     return request_files
 
 
-def every_open_request(project_root: Path, busy_keys: set[tuple[str, str]]) -> list[RequestFile]:
-    """The requests of the project that can receive a triage; the open ones that cannot are printed."""
+def ended_triages(shuttle_home: Path) -> dict[tuple[str, str], EndedTriage]:
+    """The last triage that ended, for every request that had one."""
+    last_triages: dict[tuple[str, str], EndedTriage] = {}
+    for state_path in (shuttle_home / "runs").glob("*/run.json"):
+        run_state = read_json_object(state_path)
+        found_key = triaged_request(read_json_object(state_path.with_name("job.json")), "run")
+        # a job that the shuttle rejected has no start
+        start_text = run_state.get("started_at") or run_state.get("ended_at")
+        if found_key is None or run_state.get("status") == "running" or not isinstance(start_text, str):
+            continue
+        ended_triage = EndedTriage(datetime.fromisoformat(start_text).timestamp(), state_path.parent.name)
+        last_triages[found_key] = max(ended_triage, last_triages.get(found_key, ended_triage))
+    return last_triages
+
+
+def fruitless_reason(request_file: RequestFile, last_triages: dict[tuple[str, str], EndedTriage]) -> str:
+    """Why a request that is still open is not examined again; empty when it never was, or when it changed since."""
+    last_triage = last_triages.get(request_key(request_file))
+    if last_triage is None or request_file.commit_time() >= int(last_triage.start_time):
+        return ""
+    return f"its triage {last_triage.run_id} ended without a proposal, and the file has not changed since"
+
+
+def request_names(project_root: Path) -> list[str]:
+    """The files of the change requests of a project; OSError when the project cannot be read."""
+    try:
+        return sorted(name for name in os.listdir(project_root / REQUESTS_FOLDER) if name.endswith(".md"))
+    except FileNotFoundError:
+        os.listdir(project_root)  # a project without change requests is normal, and a missing project is not
+        return []
+
+
+def every_open_request(
+    project_id: str, project_root: Path, busy_keys: set[tuple[str, str]],
+    last_triages: dict[tuple[str, str], EndedTriage]
+) -> list[RequestFile]:
+    """The requests of the project that can receive a triage; the open ones that are left out are printed."""
     request_files = []
-    for file_path in sorted((project_root / REQUESTS_FOLDER).glob("*.md")):
+    for file_name in request_names(project_root):
         try:
-            request_file = RequestFile(project_root, f"{REQUESTS_FOLDER}/{file_path.name}")
-            reason = unavailable_reason(request_file, busy_keys)
-            is_open = read_fields(request_file.original_text).get("status") == "open"
+            request_file = RequestFile(project_root, f"{REQUESTS_FOLDER}/{file_name}")
+            reason = unavailable_reason(request_file, busy_keys) or fruitless_reason(request_file, last_triages)
+            is_open = request_file.fields.get("status") == "open"
         except InvalidRequest as error:
             reason, is_open = str(error), True
         if not reason:
             request_files.append(request_file)
         elif is_open:
-            print(f"  left out  {file_path.name}: {reason}")
+            print(f"  left out  {project_id}/{file_name}: {reason}")
     return request_files
+
+
+def every_project_request(
+    projects: dict[str, str], busy_keys: set[tuple[str, str]], last_triages: dict[tuple[str, str], EndedTriage]
+) -> list[tuple[str, RequestFile]]:
+    """The requests of every project, each with the id of its project; a project that cannot be read is printed."""
+    found_requests = []
+    for project_id, project_root in projects.items():
+        try:
+            request_files = every_open_request(project_id, Path(project_root).resolve(), busy_keys, last_triages)
+        except OSError as error:
+            print(f"  unreadable  {project_id}: {error}")
+            continue
+        found_requests += [(project_id, request_file) for request_file in request_files]
+    return found_requests
 
 
 def utc_stamp() -> str:
@@ -234,37 +296,54 @@ def project_root_of(arguments: argparse.Namespace) -> Path:
     return Path(projects[arguments.project_id]).resolve()
 
 
+def chosen_requests(arguments: argparse.Namespace) -> list[tuple[str, RequestFile]]:
+    """The requests that the arguments choose, each with the id of its project: the blocking ones come first."""
+    if arguments.every_project == bool(arguments.project_id):
+        raise WrongUsage("name a project with --project, or use --every-project")
+    if [bool(arguments.requests), arguments.every_open, arguments.every_project].count(True) != 1:
+        raise WrongUsage("name the requests, or use --every-open" if arguments.project_id
+                         else "--every-project takes neither a request nor --every-open")
+    busy_keys = busy_requests(arguments.shuttle_home)
+    if arguments.every_project:
+        found_requests = every_project_request(
+            load_projects(arguments.projects), busy_keys, ended_triages(arguments.shuttle_home))
+    else:
+        project_root = project_root_of(arguments)
+        # Whoever names a project asks for its triages again, also for the ones that ended without a proposal.
+        request_files = (every_open_request(arguments.project_id, project_root, busy_keys, {}) if arguments.every_open
+                         else named_requests(project_root, arguments.requests, busy_keys))
+        found_requests = [(arguments.project_id, request_file) for request_file in request_files]
+    return sorted(found_requests, key=lambda found_request: not is_blocking(found_request[1]))
+
+
+def triage_job(project_id: str, request_file: RequestFile, arguments: argparse.Namespace) -> dict:
+    return {
+        "kind": "command",
+        "lane": TRIAGE_LANE,
+        "cwd": str(request_file.project_root),
+        "timeout_seconds": TIMEOUT_SECONDS,
+        "command": [
+            str(Path(__file__).resolve()), "run", "--project", project_id, "--delegation", str(arguments.delegation),
+            "--projects", str(arguments.projects), "--shared", str(arguments.shared),
+            *(["--user-file", str(arguments.user_file)] if arguments.user_file else []),
+            *(["--project-settings", arguments.project_settings] if arguments.project_settings else []),
+            request_file.relative_path,
+        ],
+        "label": f"triage · {project_id}/{request_file.request_slug}",
+    }
+
+
 def enqueue_triages(arguments: argparse.Namespace) -> int:
     check_shuttle_home(arguments)
-    project_id, project_root = arguments.project_id, project_root_of(arguments)
     load_delegation(arguments.delegation, set(load_projects(arguments.projects)))
-    busy_keys = busy_requests(arguments.shuttle_home)
-    if bool(arguments.requests) == arguments.every_open:
-        raise WrongUsage("name the requests, or use --every-open")
-    chosen_requests = (every_open_request(project_root, busy_keys) if arguments.every_open
-                       else named_requests(project_root, arguments.requests, busy_keys))
-    chosen_requests.sort(key=lambda request_file: not is_blocking(request_file))
+    found_requests = chosen_requests(arguments)
     time_stamp = utc_stamp()
-    for job_number, request_file in enumerate(chosen_requests, 1):
+    for job_number, (project_id, request_file) in enumerate(found_requests, 1):
         print(f"  {'blocking' if is_blocking(request_file) else 'open':8}  {project_id}/{request_file.file_path.name}")
-        if arguments.dry_run:
-            continue
-        job_slug = slug_of(project_id, request_file)
-        write_job(arguments.shuttle_home / "queue", f"{time_stamp}-{job_number:03d}-triage-{job_slug}", {
-            "kind": "command",
-            "lane": TRIAGE_LANE,
-            "cwd": str(request_file.project_root),
-            "timeout_seconds": TIMEOUT_SECONDS,
-            "command": [
-                str(Path(__file__).resolve()), "run", "--project", project_id, "--delegation", str(arguments.delegation),
-                "--projects", str(arguments.projects), "--shared", str(arguments.shared),
-                *(["--user-file", str(arguments.user_file)] if arguments.user_file else []),
-                *(["--project-settings", arguments.project_settings] if arguments.project_settings else []),
-                request_file.relative_path,
-            ],
-            "label": f"triage · {project_id}/{request_file.request_slug}",
-        })
-    print(f"triage enqueue: {len(chosen_requests)} jobs{' (dry run)' if arguments.dry_run else ''}")
+        if not arguments.dry_run:
+            job_name = f"{time_stamp}-{job_number:03d}-triage-{slug_of(project_id, request_file)}"
+            write_job(arguments.shuttle_home / "queue", job_name, triage_job(project_id, request_file, arguments))
+    print(f"triage enqueue: {len(found_requests)} jobs{' (dry run)' if arguments.dry_run else ''}")
     return 0
 # </editor-fold>
 
@@ -504,8 +583,9 @@ def absolute_path(path_text: str) -> Path:
 
 def parse_arguments() -> argparse.Namespace:
     registry_arguments = argparse.ArgumentParser(add_help=False)
-    registry_arguments.add_argument("--project", required=True, dest="project_id", metavar="ID")
     registry_arguments.add_argument("--projects", type=absolute_path, required=True, metavar="REGISTRY")
+    project_arguments = argparse.ArgumentParser(add_help=False)
+    project_arguments.add_argument("--project", required=True, dest="project_id", metavar="ID")
     triage_arguments = argparse.ArgumentParser(add_help=False, parents=[registry_arguments])
     triage_arguments.add_argument("--delegation", type=absolute_path, required=True, metavar="FILE")
     triage_arguments.add_argument("--shared", type=absolute_path, required=True, metavar="FOLDER")
@@ -522,18 +602,22 @@ def parse_arguments() -> argparse.Namespace:
     commands = parser.add_subparsers(dest="command", required=True)
     enqueue_parser = commands.add_parser("enqueue", parents=[triage_arguments, queue_arguments])
     enqueue_parser.add_argument("requests", nargs="*", metavar="request", help=request_help)
+    enqueue_parser.add_argument("--project", dest="project_id", metavar="ID")
     enqueue_parser.add_argument("--every-open", action="store_true", help="every request that can receive a triage")
+    enqueue_parser.add_argument("--every-project", action="store_true",
+                                help="every request of every project, except those whose triage gave no proposal")
     enqueue_parser.add_argument("--dry-run", action="store_true")
-    run_parser = commands.add_parser("run", parents=[triage_arguments])
+    run_parser = commands.add_parser("run", parents=[project_arguments, triage_arguments])
     run_parser.add_argument("request", help="the path of the change request, from the working directory")
-    answer_parser = commands.add_parser("answer", parents=[registry_arguments, queue_arguments, answer_arguments])
+    answer_parser = commands.add_parser(
+        "answer", parents=[project_arguments, registry_arguments, queue_arguments, answer_arguments])
     answer_parser.add_argument("--decision", required=True, choices=list(ANSWER_MESSAGES))
     answer_parser.add_argument("request", help=request_help)
     run_answer_parser = commands.add_parser("run-answer", parents=[answer_arguments])
     run_answer_parser.add_argument("--decision", required=True, choices=[*ANSWER_MESSAGES, DELEGATE_DECISION])
     run_answer_parser.add_argument("--delegation-row", default="", metavar="ROW")
     run_answer_parser.add_argument("request", help="the path of the change request, from the working directory")
-    close_parser = commands.add_parser("close", parents=[registry_arguments])
+    close_parser = commands.add_parser("close", parents=[project_arguments, registry_arguments])
     close_parser.add_argument("--decision", required=True, choices=list(CLOSINGS))
     close_parser.add_argument("request", help=request_help)
     return parser.parse_args()

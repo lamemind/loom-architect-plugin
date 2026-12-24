@@ -60,9 +60,10 @@ loom-architect-plugin/scripts/framework.py index
 ## Il triage delle change request
 
 ```bash
-loom-architect-plugin/scripts/triage.py enqueue --project <id> --delegation <delegation-file> \
+loom-architect-plugin/scripts/triage.py enqueue --delegation <delegation-file> \
   --projects <registry.json> --shared <architecture-folder> --shuttle-home <shuttle-folder> \
-  [--user-file <choices.json>] [--project-settings <path>] [--dry-run] (<change-request>... | --every-open)
+  [--user-file <choices.json>] [--project-settings <path>] [--dry-run] \
+  (--project <id> (<change-request>... | --every-open) | --every-project)
 ```
 
 Il comando scrive nella coda dello shuttle, nella lane `triage`, un job per ogni change request, e ogni job avvia una conversazione propria. Con `--dry-run` il comando stampa l'elenco e non scrive niente.
@@ -71,6 +72,7 @@ Una change request può ricevere un triage quando il suo `status` vale `open`, q
 
 - **`<change-request>...`** indica le change request con il path o con il solo nome del file. Quando una di loro non può ricevere un triage, il comando si ferma senza scrivere nessun job
 - **`--every-open`** comprende tutte le change request del progetto che possono ricevere un triage. Il comando stampa le change request aperte che esclude, con il motivo
+- **`--every-project`** comprende le change request di tutti i progetti del registro, ed è il comando da eseguire di continuo senza l'umano (§L'accodamento ricorrente)
 
 - **`--delegation`** è il file della delega, descritto nella sezione seguente
 - **`--projects`** è il registro dei progetti, un file JSON con la chiave `projects`. Ogni triage può leggere i file di tutti i progetti del registro, ma non la loro storia di git
@@ -99,6 +101,31 @@ L'ultima riga dell'output del job riporta l'esito:
 Dopo `proposed`, `applied` e `delegated` il comando esegue il push in ogni progetto, e la riga riporta se il commit è stato pubblicato. Un push rifiutato non viene forzato né ripetuto, e il job non fallisce, anche quando il progetto non ha un remote raggiungibile. Il push pubblica anche gli altri commit locali del branch.
 
 Ogni commit contiene il solo file della change request. Dopo `discarded`, `refused` o un guasto la change request può essere accodata di nuovo.
+
+## L'accodamento ricorrente
+
+**`enqueue --every-project` può essere eseguito ogni pochi minuti senza l'umano.** Rispetto a `--every-open` ha due differenze:
+
+- **esclude una change request il cui ultimo triage è terminato senza una proposta**, con qualunque stato, finché un commit non ne modifica il file, perché lo stesso errore si ripeterebbe a ogni passaggio. L'umano la accoda di nuovo con il suo nome o con `--every-open`
+- **un progetto illeggibile non ferma gli altri**, e non cambia l'exit code
+
+L'output contiene una riga per ogni change request e per ogni progetto illeggibile, e termina con il conteggio dei job:
+
+```text
+  blocking  <project>/<file>.md
+  open      <project>/<file>.md
+  left out  <project>/<file>.md: <motivo>
+  unreadable  <project>: <errore>
+triage enqueue: 2 jobs
+```
+
+La cartella della versione installata cambia a ogni aggiornamento del plugin, quindi un comando ricorrente la legge ogni volta da `installed_plugins.json`:
+
+```bash
+exec "$(jq -er '.plugins["loom-architect@lamemind"][0].installPath' ~/.claude/plugins/installed_plugins.json)/scripts/triage.py" enqueue --every-project "$@"
+```
+
+Dove il comando viene dichiarato come una lista di argomenti senza una shell, la riga è il terzo elemento dopo `bash` e `-c`. Il quarto elemento è un nome qualsiasi, che `bash` assegna a `$0`, e gli elementi successivi sono le altre opzioni di `enqueue`.
 
 ## L'esecuzione entro la delega
 
