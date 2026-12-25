@@ -30,9 +30,29 @@ Se il tema è vuoto e la chat non ne contiene già uno, chiedi all'umano su che 
 3. **Descrivi com'è oggi** la sola parte che cambia. Una descrizione dell'intero sistema ripeterebbe il codice
 4. **Descrivi come sarà**, in un requirement, in un processo di `landscape/` o in una capability, e la distanza da oggi. Un cambiamento con una Vision raccoglie le due descrizioni e la distanza nel Definition Document
 5. **Registra ogni decision** in un ADR, con le alternative scartate e il motivo. Un punto non deciso diventa una open question
-6. **Proponi i work package**, cioè le righe della roadmap. Per ognuno mostra prima i fattori contro: i passi già aperti, quelli sulla stessa area e le domande senza risposta. L'umano conferma ogni riga
+6. **Proponi i work package**, cioè le righe della roadmap. Per ognuno mostra prima i fattori contro: i passi già aperti, quelli sulla stessa area e le domande senza risposta. L'umano conferma ogni riga, e dopo la conferma chiedi se preparare subito il work package (§La preparazione di un work package confermato)
 
 Le fasi non sono turni: quando una risposta dell'umano cambia un oggetto già scritto, correggi l'oggetto. Committa un gruppo di oggetti legati appena è completo, come prescrive `write-object`.
+
+## La preparazione di un work package confermato
+
+**La preparazione è un job che divide in task il work package e ne esegue i preflight, senza l'umano e senza avviare nessun run.** Il job legge soltanto gli oggetti, quindi la domanda arriva quando la riga è confermata, gli oggetti del work package sono committati e i controlli della sezione seguente sono soddisfatti. Una riga in attesa non viene preparata.
+
+Un work package viene indicato con il progetto della roadmap, cioè il suo id nel registro, e con il numero d'ordine della riga, per esempio `<progetto>/12`. Verifica prima che la riga si possa preparare:
+
+```bash
+"${CLAUDE_PLUGIN_ROOT}/scripts/prepare.py" enqueue --projects ~/.claude/*/loom-projects.json \
+  --shuttle-home ~/.claude/*/shuttle --user-file ~/.claude/*/loom-works-user.json \
+  --project-settings .claude/loom-works.json --session-links .claude/loom/session-tasks.jsonl \
+  --preflight-launcher loom-deck-headless --dry-run <progetto>/<numero>
+```
+
+- **exit code 0**: chiedi all'umano «Preparo subito questo work package?», e scrivi che cosa ne deriva: le task con i loro preflight, le cui domande aspettano la sua risposta. Per più righe confermate insieme poni una domanda sola, con una risposta per riga
+- **exit code diverso da 0**: non porre la domanda. Riferisci il motivo che il comando stampa, e correggilo soltanto quando è in un oggetto di `architecture/`
+
+**Accoda soltanto dopo il sì**, con lo stesso comando senza `--dry-run`. La conferma della riga non vale come un sì alla preparazione. Il job parte entro pochi minuti, e questa chat non ne aspetta la fine: riporta all'umano il nome del job. L'esito si legge fra le esecuzioni dello shuttle.
+
+**Una riga rimandata si prepara più tardi con lo stesso comando**, quando l'umano lo chiede, in questa chat o in un'altra. Anche un work package fermato da una domanda di architettura viene preparato di nuovo così, dopo che la risposta è negli oggetti: le task già scritte vengono riprese, e non duplicate.
 
 ## Il controllo prima di concludere
 
@@ -46,4 +66,4 @@ La chat è conclusa quando gli oggetti sono scritti e i work package sono pronti
 | nessuna scelta di architettura resta a chi esegue il work package | poni la domanda all'umano adesso, oppure scrivi una open question |
 | ogni oggetto modificato è committato, e i legami sono scritti in entrambi gli oggetti | completa il commit |
 
-Nel messaggio finale riporta gli oggetti scritti, i testi `draft` che aspettano l'approvazione dell'umano, i work package pronti e quelli in attesa, con il motivo. Se la chat si ferma prima, riporta quali controlli non sono soddisfatti.
+Nel messaggio finale riporta gli oggetti scritti, i testi `draft` che aspettano l'approvazione dell'umano, i work package pronti, con la preparazione accodata oppure rimandata, e quelli in attesa, con il motivo. Se la chat si ferma prima, riporta quali controlli non sono soddisfatti.

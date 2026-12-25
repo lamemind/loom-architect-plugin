@@ -57,7 +57,7 @@ loom-architect-plugin/scripts/framework.py index
 
 ## La chat di architettura
 
-**L'umano dichiara una chat di architettura con `/loom-architect:architecture [tema]`, all'inizio o a metà della chat.** Il comando funziona in ogni client di Claude Code, e solo l'umano può invocarlo. La dichiarazione vale come direttiva a scrivere in `architecture/` fino alla fine della chat, in questo progetto e negli altri progetti del registro che il tema tocca. La skill contiene le fasi, dallo stato attuale ai work package della roadmap, e il controllo prima di concludere.
+**L'umano dichiara una chat di architettura con `/loom-architect:architecture [tema]`, all'inizio o a metà della chat.** Il comando funziona in ogni client di Claude Code, e solo l'umano può invocarlo. La dichiarazione vale come direttiva a scrivere in `architecture/` fino alla fine della chat, in questo progetto e negli altri progetti del registro che il tema tocca. La skill contiene le fasi, dallo stato attuale ai work package della roadmap, la domanda con cui l'umano sceglie se preparare subito un work package confermato, e il controllo prima di concludere.
 
 ## La preparazione di un work package
 
@@ -69,6 +69,8 @@ loom-architect-plugin/scripts/framework.py index
 - **`preparation/preflight.md`** è la nota che ogni preflight riceve in coda al proprio comando: nessuno legge la chat mentre lavora, e il testo finale comincia con la riga che fa comparire la chat fra quelle che aspettano l'umano
 
 La conferma di una riga della roadmap vale come direttiva a compilare la sola cella Task dei suoi requirement.
+
+**L'umano avvia ogni preparazione.** Alla conferma di una riga la skill `architecture` verifica con `--dry-run` che il work package si possa preparare, chiede se prepararlo subito, e accoda il job soltanto dopo il sì. Una riga rimandata si prepara più tardi con lo stesso comando:
 
 ```bash
 loom-architect-plugin/scripts/prepare.py enqueue --projects <registry.json> \
