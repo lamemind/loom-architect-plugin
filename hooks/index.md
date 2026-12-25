@@ -2,7 +2,7 @@
 
 `architecture/` è la cartella protetta del progetto.
 
-- Chi esegue un lavoro MUST NOT scrivere in `architecture/` senza una direttiva esplicita: un DLV `[ARCHITECTURE]`, una richiesta dell'umano, una chat dichiarata con `/loom-architect:architecture`, oppure il contratto delle change request, per `architecture/change-requests/` e gli oggetti obsoleti dopo una decisione.
+- Chi esegue un lavoro MUST NOT scrivere in `architecture/` senza una direttiva esplicita: un DLV `[ARCHITECTURE]`, una richiesta dell'umano, una chat dichiarata con `/loom-architect:architecture`, un work package confermato nella roadmap, per la sola cella Task dei suoi requirement, oppure il contratto delle change request, per `architecture/change-requests/` e gli oggetti obsoleti dopo una decisione.
 - Un DLV `[ARCHITECTURE]` può modificare anche il resto del progetto, compresi test e commenti, ma MUST NOT cambiare il funzionamento del codice.
 - La funzione di architettura è in capo all'umano. Le sue parti si automatizzano una alla volta, con una delega scritta dall'umano.
 

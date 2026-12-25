@@ -24,6 +24,7 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **l'hook `hooks/inject-index.sh`**, che inietta l'indice di `architecture/` all'avvio di ogni session
 - **il contratto del triage**, `triage/contract.md`, che la conversazione di triage di una change request riceve nel primo messaggio: come esamina la change request, gli esiti ammessi, le azioni riservate all'umano, i due output della proposta, e come esegue la risposta dell'umano oppure la proposta che la delega comprende
 - **lo script `scripts/triage.py`**, che accoda il triage delle change request indicate o di tutte quelle aperte di un progetto, avvia una conversazione per ciascuna e ne scrive la proposta nella change request, poi fa eseguire alla conversazione le soluzioni che la delega comprende, le inoltra la risposta dell'umano oppure chiude la change request senza la conversazione
+- **i testi della preparazione**, in `preparation/`: il contratto della conversazione che divide in task un work package confermato, e le istruzioni della conversazione che giudica le domande
 - **lo script `scripts/check-delegation.py`**, che confronta la soluzione di un triage con la delega dell'umano
 
 Il formato di una change request non appartiene a questo plugin: si trova nel plugin `loom-feedback`.
@@ -56,6 +57,15 @@ loom-architect-plugin/scripts/framework.py index
 ## La chat di architettura
 
 **L'umano dichiara una chat di architettura con `/loom-architect:architecture [tema]`, all'inizio o a metà della chat.** Il comando funziona in ogni client di Claude Code, e solo l'umano può invocarlo. La dichiarazione vale come direttiva a scrivere in `architecture/` fino alla fine della chat, in questo progetto e negli altri progetti del registro che il tema tocca. La skill contiene le fasi, dallo stato attuale ai work package della roadmap, e il controllo prima di concludere.
+
+## La preparazione di un work package
+
+**La preparazione divide in task un work package confermato nella roadmap, senza l'umano, e fa eseguire il preflight di ogni task.** Lavorano due conversazioni, e ciascuna riceve il proprio testo nel primo messaggio:
+
+- **`preparation/contract.md`** è il contratto della conversazione che scrive le task: gli ingressi, il testo di una task, le scelte che mancano, le conseguenze di ogni tipo di domanda e il segnale di blocco. La conversazione crea le task con il plugin `loom-works`, e consegna le change request con il plugin `loom-feedback`
+- **`preparation/judgment.md`** contiene le istruzioni della conversazione che giudica le domande, in sola lettura. Per ogni domanda stabilisce se la risposta cambia un oggetto di `architecture/`, e se vincola più task o più progetti. Il testo non rivela le conseguenze del verdetto, che lo influenzerebbero
+
+La conferma di una riga della roadmap vale come direttiva a compilare la sola cella Task dei suoi requirement.
 
 ## Il triage delle change request
 
