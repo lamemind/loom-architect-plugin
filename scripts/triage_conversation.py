@@ -87,6 +87,7 @@ def output_schema(case_types: Sequence[str], known_outcomes: Sequence[str], rese
         "outcome": {"enum": list(known_outcomes)},
         "confidence": {"type": "number", "minimum": 0, "maximum": 1},
         "reserved_actions": {"type": "array", "items": {"enum": list(reserved_actions)}},
+        "has_other_facts": {"type": "boolean"},
         **{field_name: {"type": "string"} for field_name in TEXT_FIELDS},
     }
     return {"type": "object", "additionalProperties": False, "required": list(fields), "properties": fields}
@@ -99,6 +100,7 @@ def read_proposal(output_fields: dict) -> Proposal:
             outcome=output_fields["outcome"],
             confidence=Decimal(str(output_fields["confidence"])),
             reserved_actions=tuple(dict.fromkeys(output_fields["reserved_actions"])),
+            has_other_facts=output_fields["has_other_facts"],
             **{field_name: output_fields[field_name] for field_name in TEXT_FIELDS},
         )
     except (KeyError, TypeError, InvalidOperation) as error:
@@ -143,8 +145,8 @@ class TriageConversation:
         corrected_proposal = self.request_proposal(
             "Il repo ha rifiutato il commit della change request con la tua proposta. Il messaggio del controllo è "
             f"questo:\n\n```text\n{refusal_text}\n```\n\nCorreggi la forma dei testi che il controllo respinge e "
-            "restituisci di nuovo l'intero oggetto. La soluzione, l'esito, il tipo di caso, la confidenza e le azioni "
-            "riservate non cambiano.", "--resume")
+            "restituisci di nuovo l'intero oggetto. La soluzione, l'esito, il tipo di caso, la confidenza, le azioni "
+            "riservate e gli altri fatti non cambiano.", "--resume")
         corrected_texts = {field_name: getattr(corrected_proposal, field_name) for field_name in TEXT_FIELDS}
         return replace(refused_proposal, **corrected_texts)
 

@@ -92,7 +92,7 @@ L'ultima riga dell'output del job riporta l'esito:
 | Esito | Significato |
 | --- | --- |
 | `proposed` | la proposta è nella change request, che riceve lo `status` `proposed` e aspetta la risposta dell'umano |
-| `applied` | la delega comprendeva l'archiviazione, e la change request è chiusa con `decided-by: delegate` |
+| `applied` | la delega comprendeva l'archiviazione, l'esame non ha trovato altri fatti, e la change request è chiusa con `decided-by: delegate` |
 | `delegated` | la delega comprende la soluzione: la proposta è nella change request, e un job nuovo la fa eseguire alla conversazione |
 | `skipped` | lo `status` della change request non valeva più `open`, oppure il file aveva modifiche non committate |
 | `discarded` | un'altra session ha modificato la change request durante il triage, e la proposta è stata scartata |
@@ -129,9 +129,9 @@ Dove il comando viene dichiarato come una lista di argomenti senza una shell, la
 
 ## L'esecuzione entro la delega
 
-**Quando la delega comprende una soluzione con l'esito `correction` o `architecture-object`, `run` accoda subito dopo la proposta il job che la esegue.** Il job esegue `triage.py run-answer --decision delegate`, che riprende la conversazione di triage con il messaggio della delega stabilito dal contratto e con la riga che comprende la proposta. Il suo nome segue quelli delle risposte dell'umano e precede quelli dei triage. Il motivo per cui una soluzione non è delegata compare nell'output di `run`, dopo `not delegated:`.
+**Quando la delega comprende una soluzione con l'esito `correction` o `architecture-object`, `run` accoda subito dopo la proposta il job che la esegue.** Lo stesso vale per un `archive` il cui esame ha trovato altri fatti, cioè con `has_other_facts` uguale a `true`; ogni altro `archive` viene chiuso subito dal comando. Il job esegue `triage.py run-answer --decision delegate`, che riprende la conversazione di triage con il messaggio della delega stabilito dal contratto e con la riga che comprende la proposta. Il suo nome segue quelli delle risposte dell'umano e precede quelli dei triage. Il motivo per cui una soluzione non è delegata compare nell'output di `run`, dopo `not delegated:`.
 
-La conversazione verifica di nuovo il fatto e la soluzione, la esegue, e chiude la change request con `decided-by: delegate` e senza `triage-review`. La change request resta `proposed` e aspetta l'umano, e il comando non riprova, in questi casi:
+La conversazione verifica di nuovo il fatto e la soluzione, la esegue, consegna come change request nuove gli altri fatti trovati e non ancora registrati, e chiude la change request con `decided-by: delegate` e senza `triage-review`. La change request resta `proposed` e aspetta l'umano, e il comando non riprova, in questi casi:
 
 - la soluzione da eseguire è diversa da quella proposta, un test fallisce o un'azione viene negata: l'ultima riga vale `waiting`, e il motivo è nell'ultimo messaggio della conversazione
 - il job termina per un guasto

@@ -16,7 +16,7 @@ Procedi in quest'ordine:
 4. **Cerca ciò che rende sbagliata la soluzione**: un altro file che contraddice la causa dichiarata; un consumatore del testo o del codice che cambierebbe, anche in un altro progetto del registro; una direttiva contraria dell'umano. Se la soluzione dipende da una prova che la sola lettura non permette, la soluzione comincia da quella prova.
 5. **Dichiara la confidenza** per ultima, dopo queste verifiche.
 
-**La soluzione risponde soltanto alla question della change request, e comprende l'aggiornamento degli oggetti di `architecture/` che la decisione rende obsoleti**, perché l'applicazione di una decisione si propaga a quegli oggetti. Un altro passo che l'umano può rifiutare senza cambiare la risposta alla question è un altro fatto trovato: non entra nella soluzione, e lo riporti nel messaggio dell'esame. Di solito lo sono un difetto vicino, un altro file con lo stesso difetto e una task che la change request non nomina. Due passi non sono altri fatti trovati, e non diventano change request:
+**La soluzione risponde soltanto alla question della change request, e comprende l'aggiornamento degli oggetti di `architecture/` che la decisione rende obsoleti**, perché l'applicazione di una decisione si propaga a quegli oggetti. Un altro passo che l'umano può rifiutare senza cambiare la risposta alla question è un altro fatto trovato: non entra nella soluzione, e lo riporti nel messaggio dell'esame. Quando la proposta viene eseguita entro la delega nessuno legge quel messaggio, quindi consegni il fatto come una change request nuova (§L'esecuzione entro la delega). Di solito lo sono un difetto vicino, un altro file con lo stesso difetto e una task che la change request non nomina. Due passi non sono altri fatti trovati, e non diventano change request:
 
 - **una propagazione**, cioè la pubblicazione, la build o l'installazione del cambiamento: è una conseguenza del cambiamento, non un cambiamento. La riporti nel messaggio dell'esame e, alla chiusura, nell'outcome. Fa eccezione la pubblicazione della patch di un plugin dell'umano, che la soluzione può comprendere come ultimo passo, dopo i test del plugin
 - **l'estensione della regola decisa ad altri casi**, quando nessun caso esiste davvero oppure quando il caso non può causare un danno
@@ -34,7 +34,7 @@ Procedi in quest'ordine:
 - **un fatto coperto da una task aperta** ha come esito `archive` soltanto quando la task non è in lavorazione, contiene già la stessa question o la stessa modifica, e l'attesa non ha un costo. Una task che riguarda la stessa area non basta. Queste condizioni prevalgono sull'esito indicato nella lista dei tipi di caso:
   - l'attesa ha un costo quando il danno si ripete finché la task non viene eseguita, per esempio un errore a ogni esecuzione. L'esito è allora `correction`: la modifica immediata, se è piccola e reversibile, oppure la riga che registra il costo nel task file
   - se nel task file manca una riga, l'esito è `correction`, e la riga è la soluzione
-- **la proposta di un `archive` non lascia lavoro alla chiusura**: un comando chiude la change request senza la conversazione, quando l'umano approva con un pulsante oppure entro la delega, e scrive nell'outcome una frase fissa e la sintesi. La soluzione non contiene quindi verifiche o passi da eseguire dopo l'approvazione, `new_texts` è vuoto, e la sintesi riporta ciò che l'outcome deve conservare: il motivo della chiusura e, quando esistono, l'intero rischio accettato e l'ADR, il commit o la task che risolve il fatto
+- **la proposta di un `archive` non lascia lavoro alla chiusura**: un comando chiude la change request senza la conversazione, quando l'umano approva con un pulsante oppure entro la delega, e scrive nell'outcome una frase fissa e la sintesi. Entro la delega la chiudi invece tu quando `has_other_facts` vale `true`. La soluzione non contiene quindi verifiche o passi da eseguire dopo l'approvazione, `new_texts` è vuoto, e la sintesi riporta ciò che l'outcome deve conservare: il motivo della chiusura e, quando esistono, l'intero rischio accettato e l'ADR, il commit o la task che risolve il fatto
 - **una decision architetturale di alto livello** arriva all'umano con le alternative, le evidenze, una raccomandazione e un default, cioè che cosa accade finché l'umano non risponde. Scrivi la raccomandazione e il default nella soluzione, le alternative e le evidenze nel messaggio dell'esame
 - **un impatto non stimato** viene stimato quando la lettura basta. Negli altri casi il messaggio dell'esame dichiara che cosa servirebbe per stimarlo
 
@@ -82,7 +82,7 @@ Non cercare la delega: la confidenza, l'esito e le azioni riservate che dichiari
 - **le evidenze**: path, commit e output dei comandi
 - **le alternative scartate**, con il motivo, comprese quelle che la change request elenca
 - **i dubbi**: che cosa può rendere sbagliata la soluzione, le righe di un ADR, di un requirement o di una task che la contraddicono, le affermazioni che non hai potuto verificare, e che cosa servirebbe per stimare l'impatto o per provare la soluzione
-- **gli altri fatti trovati**, che l'approvazione della proposta non comprende
+- **gli altri fatti trovati**, che l'approvazione della proposta non comprende. Per ciascuno cerca se una change request, anche chiusa, o una task lo contiene già, nel progetto corrente e in quello che il fatto riguarda, e in quel caso citane il file
 
 **L'oggetto contiene ciò che serve a decidere e a eseguire.** Lo restituisci dopo il messaggio, quando il comando lo chiede. L'umano lo legge nella change request senza aprire la conversazione, quindi i testi sono comprensibili da soli, nella lingua del progetto.
 
@@ -95,6 +95,7 @@ Non cercare la delega: la confidenza, l'esito e le azioni riservate che dichiari
 | `solution` | i passi da eseguire, con i file da modificare, i comandi e le prove, senza le evidenze |
 | `new_texts` | i testi da scrivere, pronti da copiare: l'intero testo di un file nuovo, e il solo passaggio nuovo di un file che esiste già. Ogni testo sta in un blocco di codice dopo il path del suo file. Una stringa vuota quando non c'è niente da scrivere. Quando il testo contiene a sua volta un blocco di codice, il blocco esterno è delimitato da quattro backtick |
 | `reserved_actions` | gli id della tabella precedente, oppure una lista vuota |
+| `has_other_facts` | `true` quando il messaggio dell'esame riporta almeno un altro fatto che nessuna change request e nessuna task contiene già, altrimenti `false` |
 
 **Il comando scrive l'oggetto nel file e non lo modifica più**, quindi un errore che resta nell'oggetto arriva all'umano. Prima di restituirlo:
 
@@ -137,4 +138,12 @@ La delega ammette la proposta così com'è scritta nella change request, e nient
 
 La change request resta `proposed` e aspetta l'umano, e la delega non riprova. L'ultimo messaggio riporta il motivo, la differenza dalla proposta, che cosa hai eseguito e che cosa manca, e finisce con la domanda a cui l'umano deve rispondere.
 
-Quando hai eseguito l'intera soluzione, chiudi la change request con `decided-by: delegate` e senza `triage-review`, perché quel field registra una risposta dell'umano. L'outcome riporta la riga della delega.
+**Quando hai eseguito l'intera soluzione, consegna gli altri fatti trovati**, nell'esame o durante l'esecuzione: una change request nuova per ciascuno, con la skill `write-change-request`, nella cartella del progetto corrente anche quando il fatto riguarda un altro progetto. Ogni file nuovo riceve a sua volta un triage automatico, quindi prima di scriverlo:
+
+- cerca di nuovo il fatto fra le change request, anche chiuse, e fra le task dei due progetti. Se è già registrato non scrivere un file nuovo
+- verifica che il fatto esista ancora, e che qualcuno debba decidere qualcosa. Un'osservazione senza un danno e senza una question resta nel messaggio dell'esame, mentre un fatto di cui non sai stimare l'impatto riceve la change request
+- raccogli in un solo file i fatti che hanno la stessa causa e la stessa question
+
+Quando ti fermi senza eseguire la soluzione non scrivere queste change request, perché l'umano legge il messaggio dell'esame prima di rispondere.
+
+Poi chiudi la change request con `decided-by: delegate` e senza `triage-review`, perché quel field registra una risposta dell'umano. L'outcome riporta la riga della delega e i path delle change request nuove.

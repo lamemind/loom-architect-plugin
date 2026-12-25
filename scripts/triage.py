@@ -42,7 +42,8 @@ shuttle, so that every triage shows among the executions:
    the human who resumes it
 3. when somebody closed or changed the request in the meantime the proposal is dropped: `discarded`
 4. when the delegation allows an `archive`, which needs no other change, the request is closed with the row that allows
-   it: `applied`
+   it: `applied`. An archiving whose examination found other facts goes on with the point 5, because nobody reads the
+   examination of a request closed so, and only the conversation can hand them over
 5. otherwise the proposal is written with the status `proposed`. When the delegation allows its outcome, a new job
    brings it to the conversation, which executes it: `delegated`. In every other case the proposal waits for the human:
    `proposed`. The same happens, with the reason in the proposal, when the commit of the point 4 is refused, and when
@@ -96,8 +97,8 @@ sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))  # -I leaves out the folder of 
 
 from activity_models import activity_setting, resumed_setting  # noqa: E402
 from change_request import (  # noqa: E402
-    REQUESTS_FOLDER, InvalidRequest, Proposal, RequestChanged, RequestFile, applied_text, human_closed_text,
-    proposal_outcome, proposal_summary, proposed_text, read_fields,
+    ARCHIVE_OUTCOME, REQUESTS_FOLDER, InvalidRequest, Proposal, RequestChanged, RequestFile, applied_text,
+    human_closed_text, proposal_outcome, proposal_summary, proposed_text, read_fields,
 )
 from delegation import (  # noqa: E402
     KNOWN_OUTCOMES, InvalidDelegation, load_case_types, load_delegation, load_projects, read_table, refusal_reason,
@@ -110,7 +111,6 @@ CONTRACT_PATH = PLUGIN_ROOT / "triage" / "contract.md"
 RESERVED_ACTIONS_HEADER = ["Id", "Azione o caso"]
 TRIAGE_LANE = "triage"
 TRIAGE_ACTIVITY = "triage"
-ARCHIVE_OUTCOME = "archive"
 TIMEOUT_SECONDS = 1800
 MAX_CORRECTIONS = 2
 # The messages that the conversation receives from the job of an answer; the contract of the triage states the first.
@@ -393,7 +393,7 @@ def settle_request(
     original_text, session_id = request_file.original_text, conversation.session_id
     commit_message = f"change request: {request_file.request_slug}, triage"
     failure_reason = ""
-    if delegation_row and proposal.outcome == ARCHIVE_OUTCOME:
+    if delegation_row and not proposal.needs_conversation:
         new_text = applied_text(original_text, proposal, session_id, delegation_row, delegation_name)
         failure_reason = request_file.commit_text(new_text, f"{commit_message} applied")
         if not failure_reason:
@@ -476,7 +476,7 @@ def run_triage(arguments: argparse.Namespace) -> int:
         delegation_row = allowing_row(proposal, request_file, arguments)
         outcome = settle_request(request_file, conversation, proposal, delegation_row, arguments.delegation.name)
         push_outcome = "" if outcome == "refused" else f"  {push_result(request_file)}"
-        if outcome == "proposed" and delegation_row and proposal.outcome != ARCHIVE_OUTCOME:
+        if outcome == "proposed" and delegation_row and proposal.needs_conversation:
             shuttle_home = Path(run_folder).resolve().parent.parent  # the folder of a job is <home>/runs/<id>
             if enqueue_execution(request_file, delegation_row, shuttle_home, arguments):
                 outcome = "delegated"

@@ -17,6 +17,7 @@ PROPOSAL_HEADING = "## Proposal"
 OUTCOME_LABEL = re.compile(r"^\*\*Esito\*\*:[ \t]*`?([a-z-]+)`?", re.MULTILINE)
 SUMMARY_LABEL = re.compile(r"^\*\*Sintesi\*\*:[ \t]*(.*?)(?=\n\n\*\*Soluzione\*\*:)", re.MULTILINE | re.DOTALL)
 EMPTY_VALUE = "nessuna"
+ARCHIVE_OUTCOME = "archive"
 LOCK_ATTEMPTS = 30
 LOCK_ERROR = re.compile(r"index\.lock|\.lock': File exists|cannot lock ref")
 GIT_ERROR = re.compile(r"^(fatal|error): ", re.MULTILINE)
@@ -43,6 +44,12 @@ class Proposal:
     solution: str
     new_texts: str
     reserved_actions: tuple[str, ...]
+    has_other_facts: bool
+
+    @property
+    def needs_conversation(self) -> bool:
+        """Whether its execution is a work of the conversation: an archiving is not, unless other facts would be lost."""
+        return self.outcome != ARCHIVE_OUTCOME or self.has_other_facts
 
 
 # <editor-fold desc="The text">
