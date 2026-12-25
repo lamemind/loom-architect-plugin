@@ -111,7 +111,7 @@ for i in $(seq 12); do loom-deck-headless status <sessionId> --wait 300 --root <
 ```
 
 - **il messaggio contiene** le decisioni con le parole dell'umano, i fatti nuovi che la chat non conosce e, sotto un titolo proprio, le conclusioni tue e non dell'umano
-- **un preflight concluso non avvia il run**, a meno che l'umano lo abbia già approvato. La pubblicazione di un plugin o di una versione richiede sempre un via separato
+- **un preflight concluso non avvia il run**, a meno che l'umano lo abbia già approvato. La pubblicazione segue le regole di versionamento dell'umano, e richiede un via separato solo dove quelle regole lo riservano
 - **due lavori sugli stessi file** vengono consegnati uno dopo l'altro
 - **una decisione su un oggetto di questo progetto** viene eseguita qui: la risposta dell'umano è la direttiva per la skill `write-object`, e per la skill che scrive e chiude le change request
 - **l'esito confermato di una Request** è la direttiva per aggiornarne la riga con la skill `write-object`, nel progetto che la contiene: `discarded` con il motivo, oppure `taken` con il link, appena esiste l'oggetto o la task che ne deriva

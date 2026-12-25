@@ -45,7 +45,7 @@ Una soluzione che comprende una di queste azioni, o che riguarda uno di questi c
 | Id | Azione o caso |
 | --- | --- |
 | `architecture-decision` | una decision architetturale di alto livello, un ADR, il testo di un oggetto di `architecture/`. Fa eccezione la registrazione di una decisione già presa |
-| `publication` | una pubblicazione, compresa la versione minor o major di un plugin. Fa eccezione la patch di un plugin dell'umano |
+| `publication` | una pubblicazione. Fa eccezione quella di un plugin dell'umano, o di un pacchetto che le regole dell'umano permettono di pubblicare senza chiedere |
 | `push` | un push forzato o un push che avvia un deploy |
 | `deletion` | una cancellazione |
 | `database-write` | una scrittura su un database |
@@ -64,7 +64,7 @@ Una soluzione che comprende una di queste azioni, o che riguarda uno di questi c
 
 Quando una condizione manca, dichiara `architecture-decision`. Le altre azioni della tabella restano riservate in ogni tipo di caso, compresa `contrary-directive`.
 
-**La pubblicazione della patch di un plugin dell'umano non è un'azione riservata** quando la soluzione prescrive di eseguire prima i test del plugin, e di pubblicare soltanto se passano. Un plugin senza test, il plugin di un'altra persona e una versione minor o major richiedono `publication`. La possibilità che il classificatore dei permessi neghi la pubblicazione non è un'azione riservata.
+**La pubblicazione di un plugin dell'umano non è un'azione riservata**, anche con una versione minor o major, quando la soluzione prescrive di eseguire prima i test del plugin, e di pubblicare soltanto se passano. Un plugin senza test, la prima pubblicazione di un plugin e il plugin di un'altra persona richiedono `publication`. La possibilità che il classificatore dei permessi neghi la pubblicazione non è un'azione riservata.
 
 ### La confidenza
 
