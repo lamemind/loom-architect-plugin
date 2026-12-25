@@ -84,11 +84,10 @@ and the file is the original one · 2 wrong usage, or a request that cannot be c
 import argparse
 import json
 import os
-import re
 import signal
 import sys
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple
 
@@ -100,12 +99,15 @@ from change_request import (  # noqa: E402
     ARCHIVE_OUTCOME, REQUESTS_FOLDER, InvalidRequest, Proposal, RequestChanged, RequestFile, applied_text,
     human_closed_text, proposal_outcome, proposal_summary, proposed_text, read_fields,
 )
+from conversation import ConversationError  # noqa: E402
 from delegation import (  # noqa: E402
     KNOWN_OUTCOMES, InvalidDelegation, load_case_types, load_delegation, load_projects, read_table, refusal_reason,
 )
-from triage_conversation import (  # noqa: E402
-    ConversationError, TriageConversation, answer_conversation, output_schema,
+from job_queue import (  # noqa: E402
+    DEFAULT_PERMISSION_MODE, PERMISSION_MODES, WrongUsage, absolute_path, check_shuttle_home, project_permission_mode,
+    read_json_object, slug_text, unfinished_jobs, utc_stamp, write_job,
 )
+from triage_conversation import TriageConversation, answer_conversation, output_schema  # noqa: E402
 
 CONTRACT_PATH = PLUGIN_ROOT / "triage" / "contract.md"
 RESERVED_ACTIONS_HEADER = ["Id", "Azione o caso"]
@@ -131,12 +133,6 @@ CLOSINGS = {
 # The lane launches the job with the lowest name: the human waits for an answer, and the triages start with the year.
 ANSWER_JOB_PREFIX = "0-answer"
 EXECUTION_JOB_PREFIX = "1-delegated"
-PERMISSION_MODES = ["acceptEdits", "auto", "manual", "dontAsk", "plan"]
-DEFAULT_PERMISSION_MODE = "manual"
-
-
-class WrongUsage(Exception):
-    """The command cannot start with these arguments."""
 
 
 class EndedTriage(NamedTuple):
@@ -154,24 +150,9 @@ def triaged_request(job: dict, job_command: str) -> tuple[str, str] | None:
     return (job.get("cwd"), command[-1]) if Path(str(command[0])).name == Path(__file__).name else None
 
 
-def read_json_object(json_path: Path) -> dict:
-    """The object of a file, or an empty one: the shuttle moves the files while this command reads them."""
-    try:
-        content = json.loads(json_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return content if isinstance(content, dict) else {}
-
-
 def busy_requests(shuttle_home: Path, job_command: str = "run") -> set[tuple[str, str]]:
     """The requests with a job of the command in the queue or running, as root and path."""
-    # The shuttle moves a job from the queue to the runs: read in this order, no job can be missed.
-    waiting_jobs = [read_json_object(job_path) for job_path in (shuttle_home / "queue").glob("*.json")]
-    running_jobs = [
-        read_json_object(state_path.with_name("job.json")) for state_path in (shuttle_home / "runs").glob("*/run.json")
-        if read_json_object(state_path).get("status") == "running"
-    ]
-    return {found_key for job in waiting_jobs + running_jobs if (found_key := triaged_request(job, job_command))}
+    return {found_key for job in unfinished_jobs(shuttle_home) if (found_key := triaged_request(job, job_command))}
 
 
 def is_blocking(request_file: RequestFile) -> bool:
@@ -270,23 +251,8 @@ def every_project_request(
     return found_requests
 
 
-def utc_stamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-
-
 def slug_of(project_id: str, request_file: RequestFile) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", f"{project_id}-{request_file.request_slug}".lower()).strip("-")
-
-
-def write_job(queue_folder: Path, job_name: str, job: dict) -> None:
-    temporary_path = queue_folder / f".{job_name}.json.tmp"
-    temporary_path.write_text(json.dumps(job, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    temporary_path.rename(queue_folder / f"{job_name}.json")
-
-
-def check_shuttle_home(arguments: argparse.Namespace) -> None:
-    if arguments.shuttle_home is None or not (arguments.shuttle_home / "queue").is_dir():
-        raise WrongUsage("--shuttle-home, or $LOOM_SHUTTLE_HOME, must name the folder of the shuttle with its queue")
+    return slug_text(f"{project_id}-{request_file.request_slug}")
 
 
 def project_root_of(arguments: argparse.Namespace) -> Path:
@@ -334,7 +300,7 @@ def triage_job(project_id: str, request_file: RequestFile, arguments: argparse.N
 
 
 def enqueue_triages(arguments: argparse.Namespace) -> int:
-    check_shuttle_home(arguments)
+    check_shuttle_home(arguments.shuttle_home)
     load_delegation(arguments.delegation, set(load_projects(arguments.projects)))
     found_requests = chosen_requests(arguments)
     time_stamp = utc_stamp()
@@ -416,12 +382,6 @@ def push_result(request_file: RequestFile) -> str:
     return f"not pushed: {refusal_text}" if refusal_text else "pushed"
 
 
-def project_permission_mode(project_root: Path, settings_path: str | None) -> str:
-    """The mode that the project declares for its conversations, except one that skips the permissions."""
-    declared_mode = read_json_object(project_root / settings_path).get("permissionMode") if settings_path else None
-    return declared_mode if declared_mode in PERMISSION_MODES else DEFAULT_PERMISSION_MODE
-
-
 def answer_job(request_file: RequestFile, job_label: str, *answer_options: str) -> dict:
     return {
         "kind": "command",
@@ -497,7 +457,7 @@ def named_request(project_root: Path, request_path: str) -> RequestFile:
 
 
 def enqueue_answer(arguments: argparse.Namespace) -> int:
-    check_shuttle_home(arguments)
+    check_shuttle_home(arguments.shuttle_home)
     request_file = named_request(project_root_of(arguments), arguments.request)
     if request_key(request_file) in busy_requests(arguments.shuttle_home, "run-answer"):
         raise WrongUsage(f"{request_file.relative_path}: an answer is already in the queue or running")
@@ -575,10 +535,6 @@ def close_request(arguments: argparse.Namespace) -> int:
     print(f"closed  {request_file.relative_path}  {push_result(request_file)}")
     return 0
 # </editor-fold>
-
-
-def absolute_path(path_text: str) -> Path:
-    return Path(path_text).expanduser().resolve()
 
 
 def parse_arguments() -> argparse.Namespace:

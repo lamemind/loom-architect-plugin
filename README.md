@@ -24,7 +24,8 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **l'hook `hooks/inject-index.sh`**, che inietta l'indice di `architecture/` all'avvio di ogni session
 - **il contratto del triage**, `triage/contract.md`, che la conversazione di triage di una change request riceve nel primo messaggio: come esamina la change request, gli esiti ammessi, le azioni riservate all'umano, i due output della proposta, e come esegue la risposta dell'umano oppure la proposta che la delega comprende
 - **lo script `scripts/triage.py`**, che accoda il triage delle change request indicate o di tutte quelle aperte di un progetto, avvia una conversazione per ciascuna e ne scrive la proposta nella change request, poi fa eseguire alla conversazione le soluzioni che la delega comprende, le inoltra la risposta dell'umano oppure chiude la change request senza la conversazione
-- **i testi della preparazione**, in `preparation/`: il contratto della conversazione che divide in task un work package confermato, e le istruzioni della conversazione che giudica le domande
+- **i testi della preparazione**, in `preparation/`: il contratto della conversazione che divide in task un work package confermato, le istruzioni della conversazione che giudica le domande, e la nota che riceve ogni preflight
+- **lo script `scripts/prepare.py`**, che accoda ed esegue la preparazione di un work package
 - **lo script `scripts/check-delegation.py`**, che confronta la soluzione di un triage con la delega dell'umano
 
 Il formato di una change request non appartiene a questo plugin: si trova nel plugin `loom-feedback`.
@@ -65,7 +66,42 @@ loom-architect-plugin/scripts/framework.py index
 - **`preparation/contract.md`** è il contratto della conversazione che scrive le task: gli ingressi, il testo di una task, le scelte che mancano, le conseguenze di ogni tipo di domanda e il segnale di blocco. La conversazione crea le task con il plugin `loom-works`, e consegna le change request con il plugin `loom-feedback`
 - **`preparation/judgment.md`** contiene le istruzioni della conversazione che giudica le domande, in sola lettura. Per ogni domanda stabilisce se la risposta cambia un oggetto di `architecture/`, e se vincola più task o più progetti. Il testo non rivela le conseguenze del verdetto, che lo influenzerebbero
 
+- **`preparation/preflight.md`** è la nota che ogni preflight riceve in coda al proprio comando: nessuno legge la chat mentre lavora, e il testo finale comincia con la riga che fa comparire la chat fra quelle che aspettano l'umano
+
 La conferma di una riga della roadmap vale come direttiva a compilare la sola cella Task dei suoi requirement.
+
+```bash
+loom-architect-plugin/scripts/prepare.py enqueue --projects <registry.json> \
+  --project-settings .claude/loom-works.json --session-links .claude/loom/session-tasks.jsonl \
+  --preflight-launcher loom-deck-headless --shuttle-home <shuttle-folder> \
+  [--user-file <choices.json>] [--tasks-folder tasks] [--dry-run] <project>/<number>
+```
+
+**Un work package viene indicato con il progetto della roadmap e con il numero d'ordine della riga**, per esempio `factory/10`. Il comando scrive un job nella lane `default` dello shuttle, che lavora nel progetto dei requirement, e termina con exit code 2, con il motivo e senza scrivere niente, in questi casi:
+
+- la riga non è fra i passi aperti, non nomina nessun requirement, oppure ne nomina in più progetti o uno che non esiste
+- la preparazione dello stesso work package è già in coda o in corso
+- il progetto non ha il permission mode `auto`, con cui la preparazione può scrivere senza l'umano, oppure non ha la lista delle task
+- i file dei requirement contengono modifiche non committate
+
+Il job esegue `prepare.py run`. Il modello e l'effort sono quelli delle attività `preparation` e `preparation-judgment` di `loom-activities.json`, oppure quelli scelti in `--user-file`. I preflight vengono lanciati uno alla volta da `--preflight-launcher`, e il comando registra in `--session-links` che la preparazione ne è il gestore: una chat senza un gestore non comparirebbe fra quelle che aspettano l'umano. Una nuova preparazione dello stesso work package toglie il gestore ai preflight della precedente che riguardano le stesse task.
+
+L'ultima riga dell'output riporta l'esito, le task, e il numero delle domande di architettura, di quelle bloccanti e di quelle dubbie:
+
+```text
+prepared  <project>/<number>  tasks: T5, T6  architecture questions: 2  blocking: 0  doubtful: 1
+```
+
+| Esito | Significato |
+| --- | --- |
+| `prepared` | ogni requirement ha una task, e ogni preflight è terminato, con le sue domande o senza |
+| `blocked` | almeno una domanda blocca il work package, e la riga nomina le change request che la contengono |
+| `incomplete` | un requirement non ha una task, oppure un preflight è fallito o si è fermato senza una domanda |
+| `skipped` | la riga non può più essere preparata, per uno dei motivi elencati sopra |
+
+La riga nomina anche i file di `architecture/` cambiati durante il lavoro e che la preparazione non può modificare. Il comando non sa chi li ha cambiati, perché altre session lavorano nello stesso progetto.
+
+Exit code di `run`: **0** il job ha lavorato, con qualunque esito · **1** guasto di una conversazione, di un preflight o di un file · **2** argomenti non validi · **143** arresto con SIGTERM, che termina anche il preflight in corso.
 
 ## Il triage delle change request
 

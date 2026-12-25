@@ -1,0 +1,65 @@
+"""The queue of the shuttle, for the commands that write jobs in it, and what those commands share.
+
+A job is a file of `<home>/queue`, which the shuttle moves to `<home>/runs/<id>/job.json` when it launches it.
+"""
+
+import json
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+
+PERMISSION_MODES = ["acceptEdits", "auto", "manual", "dontAsk", "plan"]
+DEFAULT_PERMISSION_MODE = "manual"
+
+
+class WrongUsage(Exception):
+    """The command cannot start with these arguments."""
+
+
+def absolute_path(path_text: str) -> Path:
+    return Path(path_text).expanduser().resolve()
+
+
+def read_json_object(json_path: Path) -> dict:
+    """The object of a file, or an empty one: the shuttle moves the files while a command reads them."""
+    try:
+        content = json.loads(json_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return content if isinstance(content, dict) else {}
+
+
+def unfinished_jobs(shuttle_home: Path) -> list[dict]:
+    """The jobs in the queue and the running ones."""
+    # The shuttle moves a job from the queue to the runs: read in this order, no job can be missed.
+    waiting_jobs = [read_json_object(job_path) for job_path in (shuttle_home / "queue").glob("*.json")]
+    running_jobs = [
+        read_json_object(state_path.with_name("job.json")) for state_path in (shuttle_home / "runs").glob("*/run.json")
+        if read_json_object(state_path).get("status") == "running"
+    ]
+    return waiting_jobs + running_jobs
+
+
+def utc_stamp() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+
+
+def slug_text(plain_text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", plain_text.lower()).strip("-")
+
+
+def write_job(queue_folder: Path, job_name: str, job: dict) -> None:
+    temporary_path = queue_folder / f".{job_name}.json.tmp"
+    temporary_path.write_text(json.dumps(job, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    temporary_path.rename(queue_folder / f"{job_name}.json")
+
+
+def check_shuttle_home(shuttle_home: Path | None) -> None:
+    if shuttle_home is None or not (shuttle_home / "queue").is_dir():
+        raise WrongUsage("--shuttle-home, or $LOOM_SHUTTLE_HOME, must name the folder of the shuttle with its queue")
+
+
+def project_permission_mode(project_root: Path, settings_path: str | None) -> str:
+    """The mode that the project declares for its conversations, except one that skips the permissions."""
+    declared_mode = read_json_object(project_root / settings_path).get("permissionMode") if settings_path else None
+    return declared_mode if declared_mode in PERMISSION_MODES else DEFAULT_PERMISSION_MODE
