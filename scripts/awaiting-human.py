@@ -24,6 +24,10 @@ The output is `{"entries": [...], "unreadable": [...]}`. Every entry has these f
   waiting_since    an instant with its offset: the question, the last proposal, the date of the object, or the kill switch
   chat             the id of the chat to resume
 
+An entry is left out while its answer is in the queue or running, while its chat, or the one that manages the chat of a
+question, is in a turn, and when a question waits for a blocking change request that is itself in the list
+(awaiting_exclusions.py).
+
 The order is: what stops a work, then the moment `now`, then `before-launch`, then the rest, and in each group the entry
 that has waited longest comes first.
 
@@ -42,6 +46,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves out the folder of the script
 
 from awaiting_entries import AwaitingEntry, FileReader, kill_switch_entries, project_entries  # noqa: E402
+from awaiting_exclusions import AnsweringState  # noqa: E402
 from awaiting_order import ordered_entries  # noqa: E402
 from job_queue import absolute_path  # noqa: E402
 from project_files import Project, find_registry, load_projects  # noqa: E402
@@ -64,9 +69,10 @@ def find_shuttle_home(given_home: Path | None, registry_path: Path, file_reader:
 
 
 def collect_entries(loom_projects: list[Project], shuttle_home: Path, file_reader: FileReader) -> list[AwaitingEntry]:
+    answering_state = AnsweringState(loom_projects, shuttle_home, file_reader)
     found_entries = [entry for loom_project in loom_projects for entry in project_entries(loom_project, file_reader)]
     found_entries += kill_switch_entries(shuttle_home, file_reader)
-    return ordered_entries(found_entries, loom_projects, file_reader)
+    return ordered_entries(answering_state.still_waiting(found_entries), loom_projects, file_reader)
 
 
 def run_command() -> None:
