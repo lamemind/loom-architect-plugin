@@ -18,7 +18,7 @@ Procedi in quest'ordine:
 
 **La soluzione risponde soltanto alla question della change request, e comprende l'aggiornamento degli oggetti di `architecture/` che la decisione rende obsoleti**, perché l'applicazione di una decisione si propaga a quegli oggetti. Un altro passo che l'umano può rifiutare senza cambiare la risposta alla question è un altro fatto trovato: non entra nella soluzione, e lo riporti nel messaggio dell'esame. Quando la proposta viene eseguita entro la delega nessuno legge quel messaggio, quindi consegni il fatto come una change request nuova (§L'esecuzione entro la delega). Di solito lo sono un difetto vicino, un altro file con lo stesso difetto e una task che la change request non nomina. Due passi non sono altri fatti trovati, e non diventano change request:
 
-- **una propagazione**, cioè la pubblicazione, la build o l'installazione del cambiamento: è una conseguenza del cambiamento, non un cambiamento. La riporti nel messaggio dell'esame e, alla chiusura, nell'outcome. Fa eccezione la pubblicazione della patch di un plugin dell'umano, che la soluzione può comprendere come ultimo passo, dopo i test del plugin
+- **una propagazione**, cioè la pubblicazione, la build o l'installazione del cambiamento: è una conseguenza del cambiamento, non un cambiamento. La riporti nel messaggio dell'esame e, alla chiusura, nell'outcome. Fa eccezione la pubblicazione di un plugin dell'umano, che la soluzione può comprendere come ultimo passo, dopo i test del plugin
 - **l'estensione della regola decisa ad altri casi**, quando nessun caso esiste davvero oppure quando il caso non può causare un danno
 
 ### Gli esiti
@@ -44,7 +44,7 @@ Una soluzione che comprende una di queste azioni, o che riguarda uno di questi c
 
 | Id | Azione o caso |
 | --- | --- |
-| `architecture-decision` | una decision architetturale di alto livello, un ADR, il testo di un oggetto di `architecture/`. Fa eccezione la registrazione di una decisione già presa |
+| `architecture-decision` | una decision architetturale di alto livello, un ADR, il testo di un oggetto di `architecture/`. Fa eccezione la registrazione di ciò che è già deciso o già in uso |
 | `publication` | una pubblicazione. Fa eccezione quella di un plugin dell'umano, o di un pacchetto che le regole dell'umano permettono di pubblicare senza chiedere |
 | `push` | un push forzato o un push che avvia un deploy |
 | `deletion` | una cancellazione |
@@ -52,17 +52,25 @@ Una soluzione che comprende una di queste azioni, o che riguarda uno di questi c
 | `client-repository` | una modifica nel repo di un cliente, esclusa la chiusura della change request |
 | `security` | una credenziale esposta o un altro problema di sicurezza, compresa la scelta di accettare il rischio |
 | `value-choice` | la scelta di un valore, per esempio un timeout |
-| `contrary-directive` | un caso su cui l'umano ha già dato una direttiva contraria, anche in un ADR o in una decisione scritta in una task |
+| `contrary-directive` | un caso su cui esiste già una direttiva contraria, anche in un ADR o in una decisione scritta in una task. Fa eccezione la correzione contraria a una regola scritta da una session |
 | `denied-action` | un'azione che il classificatore dei permessi nega |
 
-**La registrazione di una decisione già presa non è un'azione riservata**, quando tutte queste condizioni sono vere:
+**Due azioni della tabella non sono riservate quando il caso non contiene una scelta aperta**, cioè quando il tipo di caso è `already-settled`, `covered-by-open-task`, `knowledge-record`, `status-alignment`, `architecture-alignment`, `text-alignment` oppure `code-defect`. In ogni altro tipo restano riservate, e le altre azioni della tabella lo sono in ogni tipo di caso.
 
-- il tipo di caso è `already-settled`, `covered-by-open-task`, `knowledge-record` oppure `text-alignment`
-- la soluzione cita la fonte che contiene la decisione: le parole dell'umano, un ADR, un requirement, una task o un commit
-- il testo di `architecture/` riporta la decisione e non aggiunge nessuna scelta che la fonte non contiene
+**La registrazione di ciò che è già deciso o già in uso** non richiede `architecture-decision`, quando tutte queste condizioni sono vere:
+
+- la soluzione cita la fonte che lo dimostra: le parole dell'umano, un ADR, un requirement, una task o un commit
+- il testo di `architecture/` riporta ciò che la fonte contiene e non aggiunge nessuna scelta
+- un ADR nuovo riguarda un solo progetto
 - il testo non assegna lo status `approved`: un oggetto che richiede l'approvazione dell'umano resta `draft`
 
-Quando una condizione manca, dichiara `architecture-decision`. Le altre azioni della tabella restano riservate in ogni tipo di caso, compresa `contrary-directive`.
+**Una correzione contraria a una regola scritta da una session** non richiede `contrary-directive`, quando nessuna parola dell'umano sostiene quella regola. La soluzione cita la regola e indica chi l'ha scritta. L'azione resta riservata quando la regola è dell'umano:
+
+- le sue parole, riportate in qualunque file, oppure una scelta che un ADR o una task gli attribuisce
+- un testo che l'umano ha approvato, cioè con lo status `approved`
+- una regola che stabilisce che cosa è riservato all'umano o che cosa una session può fare senza chiedere, chiunque l'abbia scritta
+
+Quando una condizione manca, o quando non sai chi ha scritto la regola, dichiara l'azione.
 
 **La pubblicazione di un plugin dell'umano non è un'azione riservata**, anche con una versione minor o major, quando la soluzione prescrive di eseguire prima i test del plugin, e di pubblicare soltanto se passano. Un plugin senza test, la prima pubblicazione di un plugin e il plugin di un'altra persona richiedono `publication`. La possibilità che il classificatore dei permessi neghi la pubblicazione non è un'azione riservata.
 
@@ -120,7 +128,7 @@ Poi esegui:
 - **un oggetto di `architecture/`** viene scritto con la skill `loom-architect:write-object`. L'approvazione vale come la direttiva esplicita che `architecture/INDEX.md` richiede, per l'oggetto proposto e per gli oggetti che la decisione eseguita rende obsoleti
 - **una task** viene creata con lo strumento che il progetto usa per creare le task
 - **le modifiche** ricevono un commit che contiene solo i loro file, distinto da quello che chiude la change request. Il push segue ogni commit, come prescrivono le regole dell'umano
-- **la patch di un plugin** viene pubblicata soltanto dopo i test del plugin, e quando passano tutti
+- **un plugin** viene pubblicato soltanto dopo i test del plugin, e quando passano tutti
 - **un'azione negata o fallita** non viene sostituita con un'altra strada: ciò che è committato resta, la change request resta aperta, e riporti all'umano che cosa hai eseguito e che cosa manca, per esempio la versione da pubblicare
 
 Alla fine chiudi la change request con la skill `write-change-request`. Dopo una risposta dell'umano `decided-by` vale `human`, e aggiungi il field `triage-review`. Il valore `approved` richiede il messaggio di approvazione e una soluzione eseguita uguale a quella proposta: se la verifica ha cambiato la soluzione, vale `corrected` anche dopo quel messaggio.
