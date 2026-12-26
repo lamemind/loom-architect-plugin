@@ -50,6 +50,7 @@ class AwaitingEntry:
     question_id: str | None = None
     recommendation: str | None = None
     blocks: str | None = None
+    stops_work: bool = False
     moment: str | None = None
     waiting_since: str | None = None
     chat: str | None = None

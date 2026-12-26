@@ -17,10 +17,15 @@ The output is `{"entries": [...], "unreadable": [...]}`. Every entry has these f
   question         what the human is asked: the question, the title of the object, the words of a Request, or the reason
                    in the kill switch. A draft waits for its approval
   recommendation   the one of the question, the outcome and the summary of a proposal, or the default of an open question
-  blocks           what stops until the human answers
+  blocks           what stops until the human answers. For a draft and an open question, the open steps that name them
+  stops_work       true for the question of a task, a blocking change request, a draft or an open question that an open
+                   step names, and the kill switch
   moment           the moment of a proposal, as the triage wrote it
   waiting_since    an instant with its offset: the question, the last proposal, the date of the object, or the kill switch
   chat             the id of the chat to resume
+
+The order is: what stops a work, then the moment `now`, then `before-launch`, then the rest, and in each group the entry
+that has waited longest comes first.
 
 `unreadable` lists what could not be read, `{"path", "reason"}`: with an element there, `entries` can be incomplete.
 
@@ -37,6 +42,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves out the folder of the script
 
 from awaiting_entries import AwaitingEntry, FileReader, kill_switch_entries, project_entries  # noqa: E402
+from awaiting_order import ordered_entries  # noqa: E402
 from job_queue import absolute_path  # noqa: E402
 from project_files import Project, find_registry, load_projects  # noqa: E402
 
@@ -59,7 +65,8 @@ def find_shuttle_home(given_home: Path | None, registry_path: Path, file_reader:
 
 def collect_entries(loom_projects: list[Project], shuttle_home: Path, file_reader: FileReader) -> list[AwaitingEntry]:
     found_entries = [entry for loom_project in loom_projects for entry in project_entries(loom_project, file_reader)]
-    return [*kill_switch_entries(shuttle_home, file_reader), *found_entries]
+    found_entries += kill_switch_entries(shuttle_home, file_reader)
+    return ordered_entries(found_entries, loom_projects, file_reader)
 
 
 def run_command() -> None:
