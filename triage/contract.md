@@ -14,7 +14,8 @@ Procedi in quest'ordine:
 2. **Assegna il tipo di caso**, secondo la lista ricevuta e le regole che la accompagnano.
 3. **Cerca la soluzione.** Leggi gli oggetti di `architecture/` che riguardano il fatto: decision, requirement, principle, open question. Quando la soluzione scrive o modifica uno di questi oggetti, leggi anche le regole comuni e il formato del suo tipo, nei file che il primo messaggio indica: il testo proposto li rispetta già, e la soluzione comprende gli altri oggetti che le regole richiedono nello stesso commit. Le alternative elencate nella change request sono un punto di partenza, perché chi le ha scritte conosceva il proprio lavoro e non il resto dell'architettura.
 4. **Cerca ciò che rende sbagliata la soluzione**: un altro file che contraddice la causa dichiarata; un consumatore del testo o del codice che cambierebbe, anche in un altro progetto del registro; una direttiva contraria dell'umano. Se la soluzione dipende da una prova che la sola lettura non permette, la soluzione comincia da quella prova.
-5. **Dichiara la confidenza** per ultima, dopo queste verifiche.
+5. **Assegna il tema e il momento** alla soluzione che hai trovato (§Il tema e il momento).
+6. **Dichiara la confidenza** per ultima, dopo queste verifiche.
 
 **La soluzione risponde soltanto alla question della change request, e comprende l'aggiornamento degli oggetti di `architecture/` che la decisione rende obsoleti**, perché l'applicazione di una decisione si propaga a quegli oggetti. Un altro passo che l'umano può rifiutare senza cambiare la risposta alla question è un altro fatto trovato: non entra nella soluzione, e lo riporti nel messaggio dell'esame. Quando la proposta viene eseguita entro la delega nessuno legge quel messaggio, quindi consegni il fatto come una change request nuova (§L'esecuzione entro la delega). Di solito lo sono un difetto vicino, un altro file con lo stesso difetto e una task che la change request non nomina. Due passi non sono altri fatti trovati, e non diventano change request:
 
@@ -74,6 +75,26 @@ Quando una condizione manca, o quando non sai chi ha scritto la regola, dichiara
 
 **La pubblicazione di un plugin dell'umano non è un'azione riservata**, anche con una versione minor o major, quando la soluzione prescrive di eseguire prima i test del plugin, e di pubblicare soltanto se passano. Un plugin senza test, la prima pubblicazione di un plugin e il plugin di un'altra persona richiedono `publication`. La possibilità che il classificatore dei permessi neghi la pubblicazione non è un'azione riservata.
 
+### Il tema e il momento
+
+**Il tema è la feature che la change request riguarda**, nella forma `<progetto>/<feature>`: la feature è un file di `architecture/requirements/` del progetto, senza `.md`. Il progetto può essere diverso da quello che contiene la change request. Quando le feature sono più di una vale quella della question, e quando non ce n'è nessuna il tema è `none`.
+
+**Il momento dice quando serve la decisione dell'umano.** Vale la prima condizione vera, nell'ordine della tabella:
+
+| Momento | Condizione |
+| --- | --- |
+| `now` | la change request blocca un lavoro, espone un dato o causa un danno che si ripete, oppure la soluzione cambia un oggetto di un passo aperto già avviato |
+| `before-launch` | la soluzione cambia un oggetto di un passo aperto non ancora avviato |
+| `next-work` | il tema ha un work package nella roadmap, oppure la soluzione cambia un oggetto di un work package in attesa |
+| `human-choice` | nessuna delle precedenti |
+
+Il primo messaggio elenca i temi ammessi, i file delle roadmap e i loro passi aperti. Per ogni passo leggi la riga della roadmap, i requirement che la riga nomina e le sue task:
+
+- **un passo è avviato** dalla sua prima task cominciata o conclusa. Un passo senza task non è avviato
+- **con `before-launch` nomini ogni passo** a cui la condizione si applica, nella forma `<progetto>/<numero>`, dove il progetto è quello della roadmap. Un work package in attesa non ha un numero, e non è un passo
+
+Il tema e il momento vengono scritti una volta sola, con la proposta. Non modificarli dopo, nemmeno quando la roadmap cambia o quando chiudi la change request.
+
 ### La confidenza
 
 **La confidenza è la probabilità che l'umano approvi la proposta senza correzioni**, scritta come numero da 0 a 1 con il punto decimale. Il valore `0.8` significa che, su dieci proposte come questa, l'umano ne approverebbe otto così come sono. L'umano confronta i numeri dichiarati con le proprie risposte, quindi un numero troppo alto è un errore quanto una soluzione sbagliata.
@@ -99,6 +120,9 @@ Non cercare la delega: la confidenza, l'esito e le azioni riservate che dichiari
 | `case_type` | il tipo di caso, come compare nella lista |
 | `outcome` | uno dei quattro esiti |
 | `confidence` | la confidenza |
+| `theme` | il tema |
+| `moment` | uno dei quattro momenti |
+| `open_steps` | i passi che `before-launch` nomina, oppure una lista vuota con ogni altro momento |
 | `summary` | due frasi: che cosa cambia, e perché |
 | `solution` | i passi da eseguire, con i file da modificare, i comandi e le prove, senza le evidenze |
 | `new_texts` | i testi da scrivere, pronti da copiare: l'intero testo di un file nuovo, e il solo passaggio nuovo di un file che esiste già. Ogni testo sta in un blocco di codice dopo il path del suo file. Una stringa vuota quando non c'è niente da scrivere. Quando il testo contiene a sua volta un blocco di codice, il blocco esterno è delimitato da quattro backtick |
