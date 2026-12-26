@@ -1,9 +1,9 @@
 #!/usr/bin/env -S python3 -IB
-"""The triage of the change requests and of the Requests: one conversation for each, which writes a proposal in its file.
+"""The triage of the change requests and of the Requests: one conversation for each, with a proposal in its file.
 
 Usage:
   triage.py enqueue --delegation <file> --projects <registry.json> --shared <folder>
-                    [--project-settings <path>] [--shuttle-home <folder>] [--dry-run]
+                    [--project-settings <path>] [--shuttle-home <folder>] [--work-requests] [--dry-run]
                     (--project <id> (<request>... | --every-open) | --every-project)
   triage.py run --project <id> --delegation <file> --projects <registry.json> --shared <folder>
                 [--project-settings <path>] <request>
@@ -80,6 +80,9 @@ of the human: the human answers from the detail of the request, and reads the ch
   With `approve` the outcome also carries the summary of the proposal, and nobody verifies the fact again
 
 A Request is a row of a file that every session shares, and the commands work on it as on a change request, except that:
+- --every-open and --every-project leave the Requests out, unless --work-requests asks for them. A named Request needs
+  no option. --every-project examines again a Request whose triage ended without a proposal only when its words change:
+  the other rows, the status and the date of the commit do not count
 - `run` gives the conversation the row alone, writes the proposal in the section `## RQ<n>` of the same file, and always
   leaves it to the human, whatever the delegation allows. `discarded` concerns a change of that row alone, and a commit
   waits up to LOCK_ATTEMPTS seconds for a session that is adding another row
@@ -91,8 +94,8 @@ A Request is a row of a file that every session shares, and the commands work on
 
 Exit codes of `run` and `run-answer`: 0 the job worked, whatever the outcome · 1 a fault: the conversation, git, or a
 file that cannot be read · 2 wrong usage · 143 stopped by SIGTERM. Exit codes of `enqueue` and `answer`: 0 jobs
-written or listed · 2 nothing written. Exit codes of `close` and `record`: 0 closed · 1 a fault, or a hook that refused the commit,
-and the file is the original one · 2 wrong usage, or a request that cannot be closed so.
+written or listed · 2 nothing written. Exit codes of `close` and `record`: 0 closed · 1 a fault, or a hook that refused
+the commit, and the file is the original one · 2 wrong usage, or a request that cannot be closed so.
 """
 
 import argparse
@@ -126,7 +129,9 @@ from theme_and_moment import known_open_steps, known_themes, open_steps_of_roadm
 from triage_conversation import (  # noqa: E402
     TriageConversation, WorkRequestConversation, answer_conversation, output_schemas, solution_schemas, timing_schemas,
 )
-from work_request import DISCARD_OUTCOME, WorkRequest, named_request_id, object_link, reason_cell  # noqa: E402
+from work_request import (  # noqa: E402
+    DISCARD_OUTCOME, WORK_REQUESTS_PATH, WorkRequest, named_request_id, object_link, reason_cell, request_addresses,
+)
 
 CONTRACT_PATH = PLUGIN_ROOT / "triage" / "contract.md"
 RESERVED_ACTIONS_HEADER = ["Id", "Azione o caso"]
@@ -188,6 +193,12 @@ def unavailable_reason(request_file: RequestFile, busy_keys: set[tuple[str, str]
     return request_file.unavailable_reason()
 
 
+def request_at(project_root: Path, request_path: str) -> RequestFile:
+    """The Request or the change request at a path from the root of the project."""
+    request_id = named_request_id(request_path)
+    return WorkRequest(project_root, request_id) if request_id else RequestFile(project_root, request_path)
+
+
 def named_request(project_root: Path, request_path: str) -> RequestFile:
     """The request that the human names, also with the id of a Request or the name of a file alone."""
     if named_request_id(request_path):
@@ -199,14 +210,14 @@ def named_requests(
     project_root: Path, request_paths: list[str], busy_keys: set[tuple[str, str]]
 ) -> list[RequestFile]:
     """The requests that the human names, which must all be able to receive a triage."""
-    request_files = []
-    for file_name in dict.fromkeys(Path(request_path).name for request_path in request_paths):
-        request_file = RequestFile(project_root, f"{REQUESTS_FOLDER}/{file_name}")
+    request_files = {}
+    for request_path in request_paths:
+        request_file = named_request(project_root, request_path)
         reason = unavailable_reason(request_file, busy_keys)
         if reason:
-            raise WrongUsage(f"{request_file.relative_path}: {reason}")
-        request_files.append(request_file)
-    return request_files
+            raise WrongUsage(f"{request_file.request_address}: {reason}")
+        request_files[request_file.request_address] = request_file
+    return list(request_files.values())
 
 
 def ended_triages(shuttle_home: Path) -> dict[tuple[str, str], EndedTriage]:
@@ -227,48 +238,67 @@ def ended_triages(shuttle_home: Path) -> dict[tuple[str, str], EndedTriage]:
 def fruitless_reason(request_file: RequestFile, last_triages: dict[tuple[str, str], EndedTriage]) -> str:
     """Why a request that is still open is not examined again; empty when it never was, or when it changed since."""
     last_triage = last_triages.get(request_key(request_file))
-    if last_triage is None or request_file.commit_time() >= int(last_triage.start_time):
+    if last_triage is None or request_file.changed_since(last_triage.start_time):
         return ""
-    return f"its triage {last_triage.run_id} ended without a proposal, and the file has not changed since"
+    return (f"its triage {last_triage.run_id} ended without a proposal, and the {request_file.changing_part} has not "
+            "changed since")
 
 
-def request_names(project_root: Path) -> list[str]:
+def change_request_paths(project_root: Path) -> list[str]:
     """The files of the change requests of a project; OSError when the project cannot be read."""
     try:
-        return sorted(name for name in os.listdir(project_root / REQUESTS_FOLDER) if name.endswith(".md"))
+        file_names = sorted(name for name in os.listdir(project_root / REQUESTS_FOLDER) if name.endswith(".md"))
     except FileNotFoundError:
         os.listdir(project_root)  # a project without change requests is normal, and a missing project is not
         return []
+    return [f"{REQUESTS_FOLDER}/{file_name}" for file_name in file_names]
+
+
+def print_left_out(project_id: str, request_path: str, reason: str) -> None:
+    print(f"  left out  {project_id}/{Path(request_path).name}: {reason}")
+
+
+def paths_to_examine(project_id: str, project_root: Path, with_work_requests: bool) -> list[str]:
+    """The change requests of the project and, when they are wanted, its Requests."""
+    request_paths = change_request_paths(project_root)
+    if with_work_requests:
+        try:
+            request_paths += request_addresses(project_root)
+        except InvalidRequest as error:
+            print_left_out(project_id, WORK_REQUESTS_PATH, str(error))
+    return request_paths
 
 
 def every_open_request(
-    project_id: str, project_root: Path, busy_keys: set[tuple[str, str]],
+    project_id: str, project_root: Path, with_work_requests: bool, busy_keys: set[tuple[str, str]],
     last_triages: dict[tuple[str, str], EndedTriage]
 ) -> list[RequestFile]:
     """The requests of the project that can receive a triage; the open ones that are left out are printed."""
     request_files = []
-    for file_name in request_names(project_root):
+    for request_path in paths_to_examine(project_id, project_root, with_work_requests):
         try:
-            request_file = RequestFile(project_root, f"{REQUESTS_FOLDER}/{file_name}")
+            request_file = request_at(project_root, request_path)
             reason = unavailable_reason(request_file, busy_keys) or fruitless_reason(request_file, last_triages)
-            is_open = request_file.fields.get("status") == "open"
+            is_open = request_file.status == "open"
         except InvalidRequest as error:
             reason, is_open = str(error), True
         if not reason:
             request_files.append(request_file)
         elif is_open:
-            print(f"  left out  {project_id}/{file_name}: {reason}")
+            print_left_out(project_id, request_path, reason)
     return request_files
 
 
 def every_project_request(
-    projects: dict[str, str], busy_keys: set[tuple[str, str]], last_triages: dict[tuple[str, str], EndedTriage]
+    projects: dict[str, str], with_work_requests: bool, busy_keys: set[tuple[str, str]],
+    last_triages: dict[tuple[str, str], EndedTriage]
 ) -> list[tuple[str, RequestFile]]:
     """The requests of every project, each with the id of its project; a project that cannot be read is printed."""
     found_requests = []
     for project_id, project_root in projects.items():
         try:
-            request_files = every_open_request(project_id, Path(project_root).resolve(), busy_keys, last_triages)
+            request_files = every_open_request(
+                project_id, Path(project_root).resolve(), with_work_requests, busy_keys, last_triages)
         except OSError as error:
             print(f"  unreadable  {project_id}: {error}")
             continue
@@ -297,12 +327,14 @@ def chosen_requests(arguments: argparse.Namespace) -> list[tuple[str, RequestFil
     busy_keys = busy_requests(arguments.shuttle_home)
     if arguments.every_project:
         found_requests = every_project_request(
-            load_projects(arguments.projects), busy_keys, ended_triages(arguments.shuttle_home))
+            load_projects(arguments.projects), arguments.work_requests, busy_keys,
+            ended_triages(arguments.shuttle_home))
     else:
         project_root = project_root_of(arguments)
         # Whoever names a project asks for its triages again, also for the ones that ended without a proposal.
-        request_files = (every_open_request(arguments.project_id, project_root, busy_keys, {}) if arguments.every_open
-                         else named_requests(project_root, arguments.requests, busy_keys))
+        request_files = (
+            every_open_request(arguments.project_id, project_root, arguments.work_requests, busy_keys, {})
+            if arguments.every_open else named_requests(project_root, arguments.requests, busy_keys))
         found_requests = [(arguments.project_id, request_file) for request_file in request_files]
     return sorted(found_requests, key=lambda found_request: not found_request[1].is_blocking)
 
@@ -330,7 +362,8 @@ def enqueue_triages(arguments: argparse.Namespace) -> int:
     found_requests = chosen_requests(arguments)
     time_stamp = utc_stamp()
     for job_number, (project_id, request_file) in enumerate(found_requests, 1):
-        print(f"  {'blocking' if request_file.is_blocking else 'open':8}  {project_id}/{Path(request_file.request_address).name}")
+        request_name = Path(request_file.request_address).name
+        print(f"  {'blocking' if request_file.is_blocking else 'open':8}  {project_id}/{request_name}")
         if not arguments.dry_run:
             job_name = f"{time_stamp}-{job_number:03d}-triage-{slug_of(project_id, request_file)}"
             write_job(arguments.shuttle_home / "queue", job_name, triage_job(project_id, request_file, arguments))
@@ -488,12 +521,6 @@ def enqueue_execution(
     return True
 
 
-def request_at(project_root: Path, request_path: str) -> RequestFile:
-    """The Request or the change request at a path from the root of the project."""
-    request_id = named_request_id(request_path)
-    return WorkRequest(project_root, request_id) if request_id else RequestFile(project_root, request_path)
-
-
 def open_conversation(
     request_file: RequestFile, contract_text: str, case_types: Sequence[str], projects: dict[str, str],
     arguments: argparse.Namespace
@@ -508,8 +535,9 @@ def open_conversation(
         conversation_class = TriageConversation
         reserved_actions = [action_id for action_id, _ in read_table(contract_lines, RESERVED_ACTIONS_HEADER)]
         judgment_schemas = output_schemas(case_types, KNOWN_OUTCOMES, reserved_actions)
+    readable_roots = [*(Path(root).resolve() for root in projects.values()), PLUGIN_ROOT]
     return conversation_class(
-        request_file.project_root, arguments.shared, [*(Path(root).resolve() for root in projects.values()), PLUGIN_ROOT],
+        request_file.project_root, arguments.shared, readable_roots,
         arguments.delegation, f"triage · {request_file.request_slug}", judgment_schemas,
         timing_schemas(known_themes(projects), known_open_steps(projects)),
         activity_setting(TRIAGE_ACTIVITY, arguments.user_file))
@@ -706,6 +734,8 @@ def parse_arguments() -> argparse.Namespace:
     enqueue_parser.add_argument("--every-open", action="store_true", help="every request that can receive a triage")
     enqueue_parser.add_argument("--every-project", action="store_true",
                                 help="every request of every project, except those whose triage gave no proposal")
+    enqueue_parser.add_argument("--work-requests", action="store_true",
+                                help="with --every-open and --every-project, the Requests too")
     enqueue_parser.add_argument("--dry-run", action="store_true")
     run_parser = commands.add_parser("run", parents=[project_arguments, triage_arguments])
     run_parser.add_argument("request", help="the path of the change request, from the working directory")

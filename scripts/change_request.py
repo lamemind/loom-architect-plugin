@@ -224,6 +224,10 @@ class RequestFile:
         completed = self.run_git("log", "-1", "--format=%ct", "--", self.relative_path)
         return int(completed.stdout) if completed.returncode == 0 and completed.stdout.strip() else 0
 
+    def changed_since(self, start_time: float) -> bool:
+        """Whether what the triage examines changed after that moment, in seconds."""
+        return self.commit_time() >= int(start_time)
+
     @property
     def fields(self) -> dict[str, str]:
         return read_fields(self.original_text)

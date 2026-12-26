@@ -114,7 +114,7 @@ def reason_cell(reason_text: str) -> str:
 def object_link(project_root: Path, link_path: str) -> str:
     """The link to an object, `<path from architecture/>[#<id inside the file>]`; InvalidRequest when it does not exist.
 
-    An idea becomes an object of the architecture and never a task, so a file outside a folder `architecture/` is refused.
+    An idea becomes an object of the architecture and never a task: a file outside a folder `architecture/` is refused.
     """
     file_name, _, inner_id = link_path.partition("#")
     object_path = (project_root / ARCHITECTURE_FOLDER / file_name).resolve()
@@ -185,6 +185,20 @@ class WorkRequest(RequestFile):
         label_match = label_pattern.search(request_section(self.original_text, self.request_id))
         return label_match[1] if label_match else ""
 
+    def changed_since(self, start_time: float) -> bool:
+        """Compares the words of the human alone: the status, or another row, brings nothing new to examine."""
+        # git counts whole seconds, and a commit of the same second may have come after the start
+        completed = self.run_git("rev-list", "-1", f"--before=@{int(start_time) - 1}", "HEAD", "--", self.relative_path)
+        commit_id = completed.stdout.decode("utf-8").strip()
+        if not commit_id:
+            return True
+        earlier_text = self.run_git("show", f"{commit_id}:./{self.relative_path}").stdout.decode("utf-8")
+        try:
+            earlier_words = parse_row(row_line(earlier_text, self.request_id)).request_words
+            return earlier_words != parse_row(self.request_row).request_words
+        except InvalidRequest:
+            return True
+
     def own_text(self, file_text: str) -> tuple[str, str]:
         """What belongs to this Request alone."""
         return row_line(file_text, self.request_id), request_section(file_text, self.request_id)
@@ -223,6 +237,12 @@ class WorkRequest(RequestFile):
     def concluded_text(self, status: str, outcome_text: str) -> str:
         """The file with the answer of the human in the row, and without the proposal."""
         return with_status(without_section(self.original_text, self.request_id), self.request_id, status, outcome_text)
+
+
+def request_addresses(project_root: Path) -> list[str]:
+    """The Requests of a project, which may have none; InvalidRequest when their file cannot be read."""
+    file_text = RequestFile(project_root, WORK_REQUESTS_PATH).original_text
+    return [f"{WORK_REQUESTS_PATH}#{request_id}" for request_id in request_ids(file_text)]
 
 
 def named_request_id(request_path: str) -> str:
