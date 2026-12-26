@@ -16,19 +16,24 @@ project of the current folder. The registry is found by its name in the folder o
 
 import argparse
 import json
-import os
 import re
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from functools import cache, cached_property
+from functools import cache
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+
+from project_files import (  # noqa: E402
+    Project, find_registry, first_heading, front_matter, load_projects, read_text, section_lines,
+)
+from shared_project import CLAUDE_FOLDER  # noqa: E402
 
 WAITING_STATUSES = {"open", "proposed"}
 OPEN_REQUIREMENT_STATES = ("non soddisfatto", "in parte", "rinviato")
 REQUEST_STATUSES = {*WAITING_STATUSES, "taken", "closed", "discarded"}
-CLAUDE_FOLDER = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
-REGISTRY_NAME = "loom-projects.json"
 RECENT_CHAT_AGE = timedelta(days=14)
 CLOSED_GLYPH = "✔"
 RUNNING_GLYPH = "🟡"
@@ -58,41 +63,6 @@ class Task:
         return f"{self.project_name}·{self.task_id}"
 
 
-@dataclass
-class Project:
-    project_name: str
-    root_path: Path
-
-    @cached_property
-    def display_order(self) -> int:
-        config_text = read_text(self.root_path / ".claude/loom-works.json")
-        return json.loads(config_text).get("order", LAST_ORDER) if config_text else LAST_ORDER
-
-    @cached_property
-    def list_path(self) -> Path:
-        current_path = self.root_path / "tasks/0-tasks.md"
-        return current_path if current_path.exists() else self.root_path / "docs/tasks.md"
-
-    @property
-    def tasks_folder(self) -> Path:
-        return self.root_path / ("tasks" if self.list_path.name == "0-tasks.md" else "docs/tasks")
-
-    def architecture_files(self, folder_glob: str) -> list[Path]:
-        return sorted((self.root_path / "architecture").glob(folder_glob))
-
-
-def read_text(file_path: Path) -> str:
-    try:
-        return file_path.read_text(encoding="utf-8")
-    except (FileNotFoundError, NotADirectoryError):
-        return ""
-
-
-def section_lines(file_text: str, section_title: str) -> list[str]:
-    section_match = re.search(rf"^## {re.escape(section_title)}\s*\n(.*?)(?=^## |\Z)", file_text, re.M | re.S)
-    return section_match.group(1).splitlines() if section_match else []
-
-
 def row_cells(table_row: str) -> list[str]:
     row_text = table_row.strip().removeprefix("|").removesuffix("|")
     return [cell_text.strip() for cell_text in re.split(r"(?<!\\)\|", row_text)]
@@ -112,18 +82,6 @@ def table_records(file_text: str) -> list[dict[str, str]]:
     return parsed_records
 
 
-def front_matter(file_text: str) -> dict[str, str]:
-    header_match = re.match(r"---\n(.*?)\n---", file_text, re.S)
-    header_lines = header_match.group(1).splitlines() if header_match else []
-    header_pairs = (header_line.partition(":") for header_line in header_lines)
-    return {field_name.strip(): field_value.strip() for field_name, _, field_value in header_pairs}
-
-
-def first_heading(file_text: str) -> str:
-    heading_match = re.search(r"^# (.+)$", file_text, re.M)
-    return heading_match.group(1) if heading_match else "(no title)"
-
-
 def qualified_references(source_text: str, project_name: str) -> list[str]:
     return [f"{owner_name or project_name}·{task_id}" for owner_name, task_id in TASK_REFERENCE.findall(source_text)]
 
@@ -134,15 +92,6 @@ def git_output(root_path: Path, *git_arguments: str) -> str:
     return completed_process.stdout.strip()
 
 
-def find_registry(given_path: str | None) -> Path:
-    if given_path:
-        return Path(given_path)
-    found_paths = sorted(CLAUDE_FOLDER.glob(f"*/{REGISTRY_NAME}"))
-    if len(found_paths) != 1:
-        raise SystemExit(f"{len(found_paths)} registries named {REGISTRY_NAME} under {CLAUDE_FOLDER}: use --projects")
-    return found_paths[0]
-
-
 def project_of_folder(loom_projects: list[Project], current_folder: Path) -> str | None:
     for loom_project in loom_projects:
         if current_folder.is_relative_to(loom_project.root_path.resolve()):
@@ -150,10 +99,15 @@ def project_of_folder(loom_projects: list[Project], current_folder: Path) -> str
     return None
 
 
-def load_projects(registry_path: Path) -> list[Project]:
-    registered_projects = json.loads(registry_path.read_text(encoding="utf-8"))["projects"]
-    loom_projects = [Project(project_name, Path(root_path)) for project_name, root_path in registered_projects.items()]
-    return sorted(loom_projects, key=lambda loom_project: (loom_project.display_order, loom_project.project_name))
+def display_order(loom_project: Project) -> int:
+    config_text = read_text(loom_project.root_path / ".claude/loom-works.json")
+    return json.loads(config_text).get("order", LAST_ORDER) if config_text else LAST_ORDER
+
+
+def projects_in_order(registry_path: Path) -> list[Project]:
+    return sorted(
+        load_projects(registry_path), key=lambda loom_project: (display_order(loom_project), loom_project.project_name)
+    )
 
 
 def load_open_tasks(loom_project: Project) -> list[Task]:
@@ -452,7 +406,7 @@ def print_totals(shown_projects: list[Project], task_positions: dict[str, str]) 
 
 
 def print_open_work(requested_names: str, registry_path: Path, given_shared: str | None) -> None:
-    projects_by_name = {loom_project.project_name: loom_project for loom_project in load_projects(registry_path)}
+    projects_by_name = {loom_project.project_name: loom_project for loom_project in projects_in_order(registry_path)}
     if given_shared and given_shared not in projects_by_name:
         raise SystemExit(f"project missing from the registry: {given_shared}")
     shared_name = given_shared or project_of_folder(list(projects_by_name.values()), Path.cwd().resolve())
