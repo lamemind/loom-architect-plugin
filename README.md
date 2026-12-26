@@ -20,10 +20,11 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **i formati**, `formats/<type>.md`, un file per ogni tipo abilitato, tranne la change request
 - **lo script `scripts/framework.py`**, che stampa l'elenco dei tipi abilitati, la scheda e il formato di un solo tipo, oppure l'indice iniettato
 - **la skill `architecture`**, il comando con cui l'umano dichiara che una chat è di architettura
-- **la skill `state-analysis`**, che l'umano invoca in ogni momento dal progetto con gli oggetti comuni: legge le task, la roadmap, le change request, le open question, le Request aperte e quelle con una proposta che aspetta l'umano, i draft e ciò che è previsto in `architecture/` e non ha ancora una task, per i progetti del registro, e propone al massimo sette cose da fare. Conserva il journal e la soglia di attenzione in `.state-analysis/`, fuori da git
+- **la skill `state-analysis`**, che l'umano invoca in ogni momento dal progetto con gli oggetti comuni: legge l'elenco di ciò che aspetta l'umano (§Ciò che aspetta l'umano), le task, le roadmap, le change request e le Request non ancora esaminate, e ciò che è previsto in `architecture/` e non ha ancora una task, per i progetti del registro, e propone al massimo sette cose da fare. Il suo output è un testo, e l'ordine dell'elenco non cambia. Conserva l'ultimo elenco letto, il journal e la soglia di attenzione in `.state-analysis/`, fuori da git
 - **l'hook `hooks/inject-index.sh`**, che inietta l'indice di `architecture/` all'avvio di ogni session
 - **il contratto del triage**, `triage/contract.md`, che la conversazione di triage riceve nel primo messaggio: come esamina una change request oppure una Request, gli esiti ammessi per ciascuna, le azioni riservate all'umano, il tema e il momento, i due output della proposta, e come esegue la risposta dell'umano oppure la proposta che la delega comprende
 - **lo script `scripts/triage.py`**, che accoda il triage delle change request indicate o di tutte quelle aperte di un progetto, avvia una conversazione per ciascuna e ne scrive la proposta nella change request, poi fa eseguire alla conversazione le soluzioni che la delega comprende, le inoltra la risposta dell'umano oppure chiude la change request senza la conversazione. Lo script esamina allo stesso modo anche le Request (§Il triage delle Request)
+- **lo script `scripts/awaiting-human.py`**, che stampa in JSON, già ordinato, ciò che aspetta l'umano in tutti i progetti del registro
 - **i testi della preparazione**, in `preparation/`: il contratto della conversazione che divide in task un work package confermato, le istruzioni della conversazione che giudica le domande, e la nota che riceve ogni preflight
 - **lo script `scripts/prepare.py`**, che accoda ed esegue la preparazione di un work package
 - **lo script `scripts/check-delegation.py`**, che confronta la soluzione di un triage con la delega dell'umano
@@ -58,6 +59,52 @@ loom-architect-plugin/scripts/framework.py index
 ## La chat di architettura
 
 **L'umano dichiara una chat di architettura con `/loom-architect:architecture [tema]`, all'inizio o a metà della chat.** Il comando funziona in ogni client di Claude Code, e solo l'umano può invocarlo. La dichiarazione vale come direttiva a scrivere in `architecture/` fino alla fine della chat, in questo progetto e negli altri progetti del registro che il tema tocca. La skill contiene le fasi, dallo stato attuale ai work package della roadmap, la domanda con cui l'umano sceglie se preparare subito un work package confermato, e il controllo prima di concludere.
+
+## Ciò che aspetta l'umano
+
+```bash
+loom-architect-plugin/scripts/awaiting-human.py [--projects <registry.json>] [--shuttle-home <shuttle-folder>]
+```
+
+**Il comando stampa in un elenco solo ciò che aspetta l'umano in tutti i progetti del registro.** Legge soltanto file, non avvia nessun modello e non modifica niente. L'elenco contiene:
+
+- le domande della sezione `## Awaiting Answer` dei task file
+- le change request e le Request con una proposta, cioè con lo stato `proposed`
+- i draft e le open question aperte
+- il kill switch dello shuttle, quando è presente
+
+Senza `--projects` il comando cerca il registro nella cartella di Claude Code. Senza `--shuttle-home` vale la variabile `LOOM_SHUTTLE_HOME`, e senza la variabile la cartella `shuttle` accanto al registro.
+
+L'output ha la forma `{"entries": [...], "unreadable": [...]}`. Ogni voce ha questi field, che valgono `null` quando l'oggetto non contiene il dato:
+
+| Field | Contenuto |
+| --- | --- |
+| `kind` | `task-question`, `change-request`, `request`, `open-question`, `draft` oppure `kill-switch` |
+| `project`, `path` | l'id del progetto e il file, dalla root del progetto. Per il kill switch `project` vale `null` e il path è assoluto |
+| `object_id`, `question_id` | l'id dell'oggetto, e quello della domanda dentro la sua task |
+| `question` | che cosa viene chiesto: la domanda, il titolo dell'oggetto, le parole della Request oppure il motivo del kill switch. Un draft aspetta l'approvazione |
+| `recommendation` | la raccomandazione della domanda, l'esito e la sintesi della proposta, oppure il default della open question |
+| `stops_work`, `blocks` | se la voce ferma un lavoro, e quale |
+| `moment` | il momento che il triage ha assegnato alla proposta |
+| `waiting_since` | da quando la voce aspetta: la data della domanda, dell'ultima proposta, dell'oggetto o del kill switch |
+| `chat` | l'id della chat da riprendere |
+
+**Una voce ferma un lavoro** quando è la domanda di una task, una change request bloccante, un draft o una open question che la riga di un passo aperto di una roadmap nomina, oppure il kill switch. La riga nomina un oggetto con il link al suo file o con l'id numerato, per esempio `OQ7`. Il momento `now` da solo non ferma un lavoro.
+
+**L'ordine è**: ciò che ferma un lavoro, le voci `now`, quelle `before-launch`, poi le altre. In ogni gruppo viene prima la voce che aspetta da più tempo.
+
+**Una voce non compare** in questi casi, e ricompare da sola se il job o il turno termina senza una risposta:
+
+- la risposta a una proposta è nella coda dello shuttle o in esecuzione
+- la chat di una domanda o di una proposta ha un turno in corso
+- la chat che gestisce quella di una domanda ha un turno in corso
+- la domanda di una task nomina una change request bloccante che è già nell'elenco
+
+Il comando riconosce un turno in corso dai processi di Linux. Sugli altri sistemi ogni chat risulta ferma, e la voce compare anche durante il turno.
+
+**`unreadable` contiene i file che il comando non ha potuto leggere**, con il motivo. Quando non è vuoto, l'elenco può essere incompleto.
+
+Exit code: **0** elenco stampato, anche incompleto · **1** registro illeggibile · **2** argomenti non validi.
 
 ## La preparazione di un work package
 
