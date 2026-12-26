@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 
+from theme_and_moment import DecisionTiming
+
 REQUESTS_FOLDER = "architecture/change-requests"
 OUTCOME_HEADING = "## Outcome"
 PROPOSAL_HEADING = "## Proposal"
@@ -45,6 +47,7 @@ class Proposal:
     new_texts: str
     reserved_actions: tuple[str, ...]
     has_other_facts: bool
+    timing: DecisionTiming
 
     @property
     def needs_conversation(self) -> bool:
@@ -124,6 +127,7 @@ def triage_fields(proposal: Proposal, session_id: str) -> dict[str, str]:
     return {
         "triage-case-type": proposal.case_type,
         "triage-confidence": format(proposal.confidence, "f"),
+        **proposal.timing.front_matter_fields(),
         "triage-session": session_id,
     }
 

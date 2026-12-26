@@ -40,7 +40,9 @@ shuttle, so that every triage shows among the executions:
    case types and the request. It writes its examination in the chat, with the evidence and the doubts, and only then
    returns the proposal, so that an error that it finds is corrected before the file exists. Its id is chosen here, for
    the human who resumes it
-3. when somebody closed or changed the request in the meantime the proposal is dropped: `discarded`
+3. a theme or a moment that the files do not confirm (theme_and_moment.py) goes back to the conversation, which
+   corrects these values alone up to MAX_CORRECTIONS times; after that the job is a fault, and the file is the original
+   one. When somebody closed or changed the request in the meantime the proposal is dropped: `discarded`
 4. when the delegation allows an `archive`, which needs no other change, the request is closed with the row that allows
    it: `applied`. An archiving whose examination found other facts goes on with the point 5, because nobody reads the
    examination of a request closed so, and only the conversation can hand them over
@@ -107,7 +109,10 @@ from job_queue import (  # noqa: E402
     DEFAULT_PERMISSION_MODE, PERMISSION_MODES, WrongUsage, absolute_path, check_shuttle_home, project_permission_mode,
     read_json_object, slug_text, unfinished_jobs, utc_stamp, write_job,
 )
-from triage_conversation import TriageConversation, answer_conversation, output_schema  # noqa: E402
+from theme_and_moment import known_open_steps, known_themes, open_steps_of_roadmaps, timing_refusal  # noqa: E402
+from triage_conversation import (  # noqa: E402
+    TriageConversation, answer_conversation, output_schemas, timing_schemas,
+)
 
 CONTRACT_PATH = PLUGIN_ROOT / "triage" / "contract.md"
 RESERVED_ACTIONS_HEADER = ["Id", "Azione o caso"]
@@ -120,6 +125,7 @@ ANSWER_MESSAGES = {
     "approve": "Approvo la proposta.",
     "reject": "Rifiuto la proposta: proponi in chat una soluzione diversa.",
 }
+NO_ROADMAP_LINE = "  - nessuna\n"
 DELEGATE_DECISION = "delegate"
 # The first line of the message that executes a proposal under the delegation; the contract of the triage states it.
 DELEGATED_MESSAGE = "Esegui la proposta entro la delega."
@@ -315,6 +321,18 @@ def enqueue_triages(arguments: argparse.Namespace) -> int:
 
 
 # <editor-fold desc="run">
+def quoted_names(names: list[str]) -> str:
+    return ", ".join(f"`{name}`" for name in names) or "nessuno"
+
+
+def timing_lines(projects: dict[str, str]) -> str:
+    """The themes and the open steps that the contract refers to."""
+    step_lines = "".join(f"  - `{roadmap_path}`: {quoted_names(step_names)}\n"
+                         for roadmap_path, step_names in open_steps_of_roadmaps(projects).items())
+    return (f"- temi ammessi: {quoted_names(known_themes(projects))}\n"
+            f"- roadmap del registro, con i passi aperti di ciascuna:\n{step_lines or NO_ROADMAP_LINE}")
+
+
 def first_message(
     contract_text: str, case_types_section: str, request_file: RequestFile, projects: dict[str, str],
     arguments: argparse.Namespace
@@ -329,6 +347,7 @@ def first_message(
         f"- regole e formati degli oggetti di `architecture/`: `{PLUGIN_ROOT}/skills/write-object/SKILL.md`, e un file "
         f"per ogni tipo in `{PLUGIN_ROOT}/formats/`\n"
         f"- altri progetti del registro, di cui puoi leggere i file:\n{project_lines}"
+        f"{timing_lines(projects)}"
         f"- permessi della prima fase: passano i comandi che leggono i file, e i comandi di git che leggono la storia "
         f"del progetto corrente. Vengono negati i comandi di git su un altro progetto, come `git -C`, i cicli della "
         f"shell e ogni redirezione verso un file\n\n"
@@ -348,6 +367,18 @@ def allowing_row(proposal: Proposal, request_file: RequestFile, arguments: argpa
     if reason:
         print(f"not delegated: {reason}")
     return "" if reason else str(row)
+
+
+def confirm_timing(conversation: TriageConversation, proposal: Proposal, projects: dict[str, str]) -> Proposal:
+    """The proposal with a theme and a moment that the files confirm, also when they changed during the examination."""
+    for remaining_corrections in range(MAX_CORRECTIONS, -1, -1):
+        refusal_text = timing_refusal(proposal.timing, projects)
+        if not refusal_text:
+            return proposal
+        print(f"theme or moment refused, {remaining_corrections} corrections left: {refusal_text}")
+        if remaining_corrections:
+            proposal = conversation.correct_timing(proposal, refusal_text)
+    raise ConversationError(f"the conversation gave no valid theme and moment: {refusal_text}")
 
 
 def settle_request(
@@ -427,11 +458,12 @@ def run_triage(arguments: argparse.Namespace) -> int:
     conversation = TriageConversation(
         request_file.project_root, arguments.shared, readable_roots,
         arguments.delegation, f"triage · {request_file.request_slug}",
-        output_schema(case_types, KNOWN_OUTCOMES, reserved_actions), setting)
+        output_schemas(case_types, KNOWN_OUTCOMES, reserved_actions),
+        timing_schemas(known_themes(projects), known_open_steps(projects)), setting)
     print(f"conversation {conversation.session_id}  {setting.model} {setting.effort}")
     try:
         conversation.examine(first_message(contract_text, case_types_section, request_file, projects, arguments))
-        proposal = conversation.propose()
+        proposal = confirm_timing(conversation, conversation.propose(), projects)
         print(json.dumps(asdict(proposal), indent=1, ensure_ascii=False, default=str))
         delegation_row = allowing_row(proposal, request_file, arguments)
         outcome = settle_request(request_file, conversation, proposal, delegation_row, arguments.delegation.name)

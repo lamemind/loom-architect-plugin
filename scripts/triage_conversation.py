@@ -21,6 +21,7 @@ from pathlib import Path
 from activity_models import ModelSetting
 from change_request import Proposal
 from conversation import Conversation, ConversationError, Turn, read_rule, reading_options, run_turn
+from theme_and_moment import KNOWN_MOMENTS, DecisionTiming
 
 TEXT_FIELDS = ("summary", "solution", "new_texts")
 
@@ -34,9 +35,27 @@ def answer_conversation(
     return run_turn(command, message_text, project_root, dict(os.environ))
 
 
-def output_schema(case_types: Sequence[str], known_outcomes: Sequence[str], reserved_actions: Sequence[str]) -> dict:
-    """The JSON schema of the output that the contract describes."""
-    fields = {
+def object_schema(field_schemas: dict[str, dict]) -> dict:
+    return {"type": "object", "additionalProperties": False, "required": list(field_schemas),
+            "properties": field_schemas}
+
+
+def timing_schemas(themes: Sequence[str], open_steps: Sequence[str]) -> dict[str, dict]:
+    """The schemas of the theme and of the moment, which list what exists now."""
+    # An empty `enum` is not a valid schema.
+    steps_schema = {"items": {"enum": list(open_steps)}} if open_steps else {"maxItems": 0}
+    return {
+        "theme": {"enum": list(themes)},
+        "moment": {"enum": list(KNOWN_MOMENTS)},
+        "open_steps": {"type": "array", **steps_schema},
+    }
+
+
+def output_schemas(
+    case_types: Sequence[str], known_outcomes: Sequence[str], reserved_actions: Sequence[str]
+) -> dict[str, dict]:
+    """The schemas of the other fields of the output that the contract describes."""
+    return {
         "case_type": {"enum": list(case_types)},
         "outcome": {"enum": list(known_outcomes)},
         "confidence": {"type": "number", "minimum": 0, "maximum": 1},
@@ -44,7 +63,14 @@ def output_schema(case_types: Sequence[str], known_outcomes: Sequence[str], rese
         "has_other_facts": {"type": "boolean"},
         **{field_name: {"type": "string"} for field_name in TEXT_FIELDS},
     }
-    return {"type": "object", "additionalProperties": False, "required": list(fields), "properties": fields}
+
+
+def read_timing(output_fields: dict) -> DecisionTiming:
+    try:
+        return DecisionTiming(output_fields["theme"], output_fields["moment"],
+                              tuple(dict.fromkeys(output_fields["open_steps"])))
+    except (KeyError, TypeError) as error:
+        raise ConversationError(f"the output has no theme and moment: {error!r}") from None
 
 
 def read_proposal(output_fields: dict) -> Proposal:
@@ -55,6 +81,7 @@ def read_proposal(output_fields: dict) -> Proposal:
             confidence=Decimal(str(output_fields["confidence"])),
             reserved_actions=tuple(dict.fromkeys(output_fields["reserved_actions"])),
             has_other_facts=output_fields["has_other_facts"],
+            timing=read_timing(output_fields),
             **{field_name: output_fields[field_name] for field_name in TEXT_FIELDS},
         )
     except (KeyError, TypeError, InvalidOperation) as error:
@@ -64,7 +91,7 @@ def read_proposal(output_fields: dict) -> Proposal:
 class TriageConversation(Conversation):
     def __init__(
         self, project_root: Path, shared_folder: Path, readable_roots: Sequence[Path], delegation_path: Path,
-        title: str, schema: dict, setting: ModelSetting
+        title: str, judgment_schemas: dict[str, dict], timing_schemas: dict[str, dict], setting: ModelSetting
     ):
         super().__init__(project_root, title, setting, [
             *reading_options(project_root, shared_folder, readable_roots),
@@ -72,7 +99,8 @@ class TriageConversation(Conversation):
             # wins over the rules above.
             "--disallowedTools", read_rule(delegation_path), f"Bash(*{delegation_path.name}*)",
         ])
-        self.schema = schema
+        self.proposal_schema = object_schema({**judgment_schemas, **timing_schemas})
+        self.timing_schema = object_schema(timing_schemas)
 
     def examine(self, first_message: str) -> None:
         """The message that the human reads in the chat, with what the file leaves out."""
@@ -91,10 +119,19 @@ class TriageConversation(Conversation):
         corrected_proposal = self.request_proposal(
             "Il repo ha rifiutato il commit della change request con la tua proposta. Il messaggio del controllo è "
             f"questo:\n\n```text\n{refusal_text}\n```\n\nCorreggi la forma dei testi che il controllo respinge e "
-            "restituisci di nuovo l'intero oggetto. La soluzione, l'esito, il tipo di caso, la confidenza, le azioni "
-            "riservate e gli altri fatti non cambiano.")
+            "restituisci di nuovo l'intero oggetto. La soluzione, l'esito, il tipo di caso, la confidenza, il tema, il "
+            "momento, le azioni riservate e gli altri fatti non cambiano.")
         corrected_texts = {field_name: getattr(corrected_proposal, field_name) for field_name in TEXT_FIELDS}
         return replace(refused_proposal, **corrected_texts)
 
+    def correct_timing(self, refused_proposal: Proposal, refusal_text: str) -> Proposal:
+        """The same proposal with another theme and another moment."""
+        corrected_fields = self.request_object(
+            "Il comando non può scrivere il tema e il momento della proposta. Il motivo è questo:\n\n"
+            f"```text\n{refusal_text}\n```\n\nControlla di nuovo i file, che possono essere cambiati durante l'esame, e "
+            "restituisci il tema, il momento e i passi aperti, secondo §Il tema e il momento del contratto. Il resto "
+            "della proposta non cambia.", self.timing_schema)
+        return replace(refused_proposal, timing=read_timing(corrected_fields))
+
     def request_proposal(self, message_text: str) -> Proposal:
-        return read_proposal(self.request_object(message_text, self.schema))
+        return read_proposal(self.request_object(message_text, self.proposal_schema))

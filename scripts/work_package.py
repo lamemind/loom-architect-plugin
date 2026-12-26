@@ -85,14 +85,22 @@ def requirement_rows(markdown_text: str) -> Iterator[TableRow]:
     return (row for row in table_rows(markdown_text) if re.fullmatch(r"R\d+", row.cells.get(ID_COLUMN, "")))
 
 
-def open_step(roadmap_text: str, step_number: str) -> dict[str, str]:
-    """The cells of the open step with this number, which the first cell begins with."""
+def numbered_steps(roadmap_text: str) -> Iterator[tuple[str, dict[str, str]]]:
+    """The number of every open step, which its first cell begins with, and its cells."""
     _, _, following_text = roadmap_text.partition(f"\n{OPEN_STEPS_HEADING}\n")
     section_text = re.split(r"^## ", following_text, maxsplit=1, flags=re.M)[0]
-    found_rows = [
-        row.cells for row in table_rows(section_text)
-        if (first_number := re.match(r"\d+", next(iter(row.cells.values()), ""))) and first_number[0] == step_number
-    ]
+    for row in table_rows(section_text):
+        if first_number := re.match(r"\d+", next(iter(row.cells.values()), "")):
+            yield first_number[0], row.cells
+
+
+def open_step_numbers(roadmap_text: str) -> list[str]:
+    return [step_number for step_number, _ in numbered_steps(roadmap_text)]
+
+
+def open_step(roadmap_text: str, step_number: str) -> dict[str, str]:
+    """The cells of the open step with this number."""
+    found_rows = [cells for found_number, cells in numbered_steps(roadmap_text) if found_number == step_number]
     if len(found_rows) != 1:
         raise InvalidWorkPackage(f"{len(found_rows)} open steps of the roadmap have the number {step_number}")
     return found_rows[0]
