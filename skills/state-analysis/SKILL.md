@@ -12,6 +12,8 @@ L'umano vuole sapere che cosa conviene fare adesso. **Scrivi al massimo sette pr
 
 **Che cosa proponi dipende dallo stato dell'architettura.** Un draft o una decision mancante che ferma un lavoro viene prima di ogni altra cosa. Quando i work package sono pronti, proponi di avviarli. Quando mancano gli uni e gli altri, proponi un'architettura nuova da cominciare, a partire da ciò che l'umano vuole già e che manca.
 
+**Ciò che aspetta una risposta dell'umano si trova in un elenco solo, che uno script costruisce e ordina.** L'analisi legge quell'elenco e vi aggiunge un consiglio: riconosce le voci con la stessa risposta, le collega alla roadmap e propone da dove cominciare. Il suo output è un testo, e l'ordine dell'elenco non cambia: le sette proposte seguono l'ordine di §2, che vale soltanto per loro.
+
 La skill si usa dal progetto che contiene gli oggetti comuni a più progetti. Fino alla risposta dell'umano non modificare nessun file, tranne quelli in `.state-analysis/`, nella root del progetto. Se la cartella non esiste, creala con un `.gitignore` che contiene `*`.
 
 Progetti indicati dall'umano: `$ARGUMENTS`
@@ -21,10 +23,18 @@ Progetti indicati dall'umano: `$ARGUMENTS`
 Se l'umano ha indicato dei progetti, scrivi i loro id in `.state-analysis/attention.txt`, su una riga e separati da virgole: sono i progetti sopra la soglia di attenzione, nel loro ordine. Altrimenti vale il file com'è, e senza il file tutti i progetti sono sopra la soglia.
 
 ```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/awaiting-human.py" > .state-analysis/awaiting-human.json
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/state-analysis/collect_state.py" --above "$(cat .state-analysis/attention.txt 2>/dev/null)"
 ```
 
-Lo script stampa per ogni task la posizione: `running`, `roadmap …`, `blocked by …` oppure `unplaced`, cioè da collocare. Accanto a una task compare l'ultima chat delle ultime due settimane, con il suo id. Dei progetti sotto la soglia lo script stampa solo i numeri, le change request che bloccano un lavoro e le Request aperte o con una proposta.
+**Il primo comando scrive l'elenco di ciò che aspetta l'umano**, in tutti i progetti e già in ordine. Leggi il file per intero, in più parti se è lungo. `entries` contiene una voce per ogni domanda di una task, change request e Request con una proposta, draft, open question aperta, e per il kill switch dello shuttle:
+
+- **`stops_work`** vale `true` quando la voce ferma un lavoro, e `blocks` dice quale. Di un progetto sotto la soglia considera soltanto queste voci
+- **`question` e `recommendation`** sono copiate dall'oggetto, che si trova in `path`, dalla root di `project`. `waiting_since` dice da quando la voce aspetta, e `chat` è l'id della chat da riprendere
+- **una domanda che manca dall'elenco non va cercata nelle chat**: l'elenco esclude quelle con una risposta in arrivo e quelle di cui si occupa ancora un agente
+- **`unreadable`** contiene i file che il comando non ha potuto leggere. Se non è vuoto l'elenco è incompleto, e l'analisi lo dichiara (§4). Se il comando fallisce l'elenco manca del tutto: prosegui con il resto, e dichiara anche questo
+
+**Il secondo comando stampa il lavoro aperto.** Per ogni task riporta la posizione: `running`, `roadmap …`, `blocked by …` oppure `unplaced`, cioè da collocare. Le change request e le Request che stampa sono quelle che il triage non ha ancora esaminato, e che quindi mancano dall'elenco. Dei progetti sotto la soglia stampa solo i numeri, le change request che bloccano un lavoro e le Request.
 
 Una riga `GAP` riporta ciò che è già previsto in `architecture/`, che manca e che non ha una task: un increment `target` di una Business Capability, una riga di un Capability Assessment con Voluto `sì`, un requirement non soddisfatto, in parte o rinviato.
 
@@ -34,8 +44,8 @@ Leggi poi `architecture/roadmap.md`, la roadmap di ogni altro progetto sopra la 
 
 Scegli al massimo dodici candidati, in quest'ordine:
 
-1. ciò che ferma un passo aperto della roadmap: una chat che aspetta un via o le risposte a un preflight, un draft, una open question. Un draft e una open question non hanno un field che lo dichiara, quindi cerca nella riga del passo e negli oggetti che nomina ciò che il passo aspetta
-2. ciò che blocca un altro lavoro, anche in un progetto sotto la soglia
+1. ciò che ferma un passo aperto della roadmap: le voci con `stops_work` che riguardano il passo o una sua task. Lo script riconosce un draft o una open question soltanto quando la riga del passo li nomina, quindi cerca anche negli oggetti che la riga nomina ciò che il passo aspetta
+2. ciò che ferma un altro lavoro, anche in un progetto sotto la soglia: le altre voci con `stops_work`, e una change request bloccante non ancora esaminata
 3. una scelta con una scadenza, per esempio una open question da decidere prima di un preflight, o una finestra fra due task che modificano gli stessi file
 4. il passo successivo della roadmap, e un work package pronto
 5. almeno una task `unplaced`, se ne esistono
@@ -43,12 +53,13 @@ Scegli al massimo dodici candidati, in quest'ordine:
 7. un `GAP`, quando nessun work package è pronto da avviare
 
 - **una decisione che richiede un approfondimento** diventa la proposta di una chat di architettura dedicata, e non una scelta da fare al volo
-- **una decisione che chiude più oggetti è una proposta sola**, e viene prima di una decisione che ne chiude uno. Cerca le change request e i draft che hanno la stessa risposta
+- **una decisione che chiude più oggetti è una proposta sola**, e viene prima di una decisione che ne chiude uno. Cerca le voci dell'elenco che hanno la stessa risposta
+- **le domande della stessa chat sono una proposta sola**, perché l'umano risponde a tutte insieme
 - **una change request non bloccante** diventa una proposta solo se riguarda un altro candidato o se fa parte di un gruppo
-- **una Request aperta**, `RQ` nell'output, è un'idea che l'umano ha depositato senza valutarla. La valutazione spetta a questa analisi, e l'umano la conferma: proponi uno solo fra i sei esiti che `${CLAUDE_PLUGIN_ROOT}/triage/contract.md` descrive in §Gli esiti di una Request, e nessuno di essi crea una task. Più Request con lo stesso target sono una proposta sola
-- **una Request con `has a proposal`** è già stata esaminata dal triage, e aspetta la risposta dell'umano. Non valutarla di nuovo: la proposta ha il verbo Decidi, e riporta l'esito che si legge nella sezione `## RQ<n>` di `architecture/architecture-work-requests.md`
+- **una Request aperta**, `RQ` nell'output del secondo comando, è un'idea che l'umano ha depositato senza valutarla. La valutazione spetta a questa analisi, e l'umano la conferma: proponi uno solo fra i sei esiti che `${CLAUDE_PLUGIN_ROOT}/triage/contract.md` descrive in §Gli esiti di una Request, e nessuno di essi crea una task. Più Request con lo stesso target sono una proposta sola
+- **una Request dell'elenco** è già stata esaminata dal triage, e aspetta la risposta dell'umano. Non valutarla di nuovo: la proposta ha il verbo Decidi, e riporta l'esito che si legge in `recommendation`
 - **un `GAP`** diventa la proposta di una chat di architettura, con il verbo Progetta. Più righe con lo stesso target sono una proposta sola. Escludi un `GAP` che la roadmap contiene già in un passo aperto, o in un work package in attesa la cui condizione non si è verificata, un requirement a cui manca soltanto una verifica, e un requirement rinviato il cui segnale non è scattato: controlla il segnale prima di proporlo
-- **una task `running`** diventa una proposta solo se aspetta l'umano
+- **una task `running`** diventa una proposta solo se l'elenco contiene una sua domanda
 - **per un lavoro fermo da più di un mese** la proposta chiede prima se interessa ancora, e non propone come riprenderlo
 - **un'urgenza richiede una data verificata** su una fonte. Senza la verifica la proposta non la nomina
 - **escludi ciò che il journal esclude**: una proposta rifiutata, finché il suo oggetto non cambia, e una proposta rimandata, finché la data o il segnale non arriva
@@ -58,7 +69,7 @@ Scegli al massimo dodici candidati, in quest'ordine:
 Lo stato cambia in poche ore, e una proposta superata fa perdere fiducia in tutte le altre. Per ogni candidato:
 
 - **leggi il file** e controlla che sia ancora aperto, che cosa manca per cominciare o per concludere, e se la scelta è già stata presa altrove, per esempio in un ADR
-- **leggi l'ultimo messaggio della sua chat**, se lo script ne riporta una: lo stesso script con `--last-message <id>`. Le domande di un preflight senza risposta si trovano soltanto lì. Non leggere i transcript interi
+- **per la domanda di una task** leggi la sezione `## Awaiting Answer` del task file, e controlla che la domanda ci sia ancora
 - **leggi i commit recenti** che lo riguardano, nel suo repo: `git -C <root> log -8 --format='%h %cs %s'`, e `git -C <root> status --short` per il lavoro non ancora committato
 - **per un lavoro da avviare cerca le collisioni** con le task `running` e con le altre proposte: gli stessi file, lo stesso plugin da pubblicare, lo stesso repo con modifiche non committate, la stessa area di un draft. Controlla se i due task file dichiarano la collisione
 
@@ -80,6 +91,7 @@ Da smaltire: <n> CR · <n> open question · <n> Request · <n> draft · <n> task
 - **al massimo 60 parole per proposta.** L'umano non ricorda gli id: ogni id ha accanto di che cosa si tratta
 - **gli id** hanno la forma `<progetto>·<id>`, fuori dai backtick. Una change request, che non ha un id, riporta il progetto e lo slug
 - **una collisione** viene scritta nella proposta di lancio che riguarda
+- **un elenco incompleto** viene dichiarato subito sotto lo stato: «Elenco incompleto: <n> file non letti», con il path e il motivo di ciascuno, oppure «Elenco assente», con l'errore del comando. L'umano deve sapere che una domanda può mancare
 - aggiungi una riga sulle anomalie solo se lo script ne segnala: task senza file, dipendenze illeggibili, Request con uno stato non valido (`UNREADABLE RQ`)
 
 Concludi con la domanda: «Quali accetti? Per esempio: 1 e 3 sì, 2 no perché…, 4 dopo il 10 gennaio».
@@ -102,7 +114,7 @@ Aggiungi l'analisi in fondo a `.state-analysis/journal.md` nello stesso turno de
 
 ## 6. Smista le risposte
 
-Questa chat consegna ogni risposta alla chat che svolge il lavoro, e non svolge il lavoro da sé. Consegna soltanto ciò che l'umano ha approvato. Prima rileggi per intero le domande a cui rispondi: se una raccomandazione contraddice qualcosa che l'umano ha detto, lasciala aperta nella consegna e riferiscilo.
+Questa chat consegna ogni risposta alla chat che svolge il lavoro, e non svolge il lavoro da sé. Consegna soltanto ciò che l'umano ha approvato. La chat è quella del field `chat` della voce, e la root è quella del progetto. Prima rileggi per intero le domande a cui rispondi, nell'oggetto che le contiene: se una raccomandazione contraddice qualcosa che l'umano ha detto, lasciala aperta nella consegna e riferiscilo.
 
 Il comando è `loom-deck-headless`. Se non è installato, riporta all'umano quale chat riprendere e il testo da incollare. Quando `.state-analysis/orchestrator.txt` contiene l'id di una task di questo progetto, aggiungi `--orchestrator <id> --orchestrator-root <root di questo progetto>` a ogni consegna: le chat risultano gestite da questa.
 
@@ -120,6 +132,6 @@ for i in $(seq 12); do loom-deck-headless status <sessionId> --wait 300 --root <
 - **due lavori sugli stessi file** vengono consegnati uno dopo l'altro
 - **una decisione su un oggetto di questo progetto** viene eseguita qui: la risposta dell'umano è la direttiva per la skill `write-object`, e per la skill che scrive e chiude le change request
 - **l'esito confermato di una Request aperta** è la direttiva per scrivere gli oggetti che la stessa sezione indica e per aggiornarne la riga, con la skill `write-object` e nel progetto che la contiene: `taken` con il link, appena l'oggetto esiste, oppure `discarded` con il motivo
-- **la risposta a una Request con `has a proposal`** viene consegnata alla conversazione di triage, il cui id è nella sezione `## RQ<n>`: è la conversazione che scrive gli oggetti e aggiorna la riga. Un sì senza correzioni è il solo messaggio `Approvo la proposta.`
+- **la risposta a una Request dell'elenco** viene consegnata alla conversazione di triage, nel field `chat`: è la conversazione che scrive gli oggetti e aggiorna la riga. Un sì senza correzioni è il solo messaggio `Approvo la proposta.`
 - **un lavoro da mettere in roadmap**: mostra prima i fattori contro, cioè i passi già aperti, quelli sulla stessa area e le domande senza risposta
 - **alla fine di un turno** scrivi all'umano una riga con l'esito. Riporta una domanda solo se richiede lui, con la tua raccomandazione, e indica la chat da riprendere se serve ragionare

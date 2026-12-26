@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Prints the open work of every registered project: tasks, change requests, open questions, Requests, drafts and gaps.
+"""Prints the open work of every registered project: tasks, gaps, and what the triage has not examined yet.
 
 Reads the files of the projects and never writes. The position of a task is the first true condition: `running`, in a
-roadmap, `blocked by` an open dependency, `unplaced`. The Requests that are open, or that have a proposal of the triage,
-are printed for every project, also below the attention threshold, because an idea of the human waits there. A gap is
-something the architecture already wants, that is missing and has no task: an increment of a capability, a row of an
-assessment, a requirement.
+roadmap, `blocked by` an open dependency, `unplaced`. The `open` Requests are printed for every project, also below the
+attention threshold, because an idea of the human waits there. A gap is something the architecture already wants, that is
+missing and has no task: an increment of a capability, a row of an assessment, a requirement.
+
+What waits for an answer of the human, a proposal, a draft or an open question, is only counted in the totals: its list
+comes from scripts/awaiting-human.py.
 
 Usage: collect_state.py [--above project,project,...] [--shared <project>] [--projects <registry>]
-       collect_state.py --last-message <session id>
 
 The shared project is the one with the common objects, whose roadmap wins over the others: without `--shared` it is the
 project of the current folder. The registry is found by its name in the folder of Claude Code.
@@ -20,8 +21,6 @@ import re
 import subprocess
 import sys
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
-from functools import cache
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
@@ -29,12 +28,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from project_files import (  # noqa: E402
     Project, find_registry, first_heading, front_matter, load_projects, read_text, section_lines,
 )
-from shared_project import CLAUDE_FOLDER  # noqa: E402
 
 WAITING_STATUSES = {"open", "proposed"}
 OPEN_REQUIREMENT_STATES = ("non soddisfatto", "in parte", "rinviato")
 REQUEST_STATUSES = {*WAITING_STATUSES, "taken", "closed", "discarded"}
-RECENT_CHAT_AGE = timedelta(days=14)
 CLOSED_GLYPH = "✔"
 RUNNING_GLYPH = "🟡"
 LAST_ORDER = 10**6
@@ -187,56 +184,6 @@ def position_of(open_task: Task, tasks_by_reference: dict[str, Task], task_place
     return "unplaced"
 
 
-def json_records(file_path: Path) -> list[dict]:
-    parsed_records = []
-    for record_line in read_text(file_path).splitlines():
-        try:
-            parsed_records.append(json.loads(record_line))
-        except json.JSONDecodeError:
-            continue  # the last line of a live conversation can be half written
-    return parsed_records
-
-
-@cache
-def transcripts_by_session() -> dict[str, Path]:
-    return {transcript_path.stem: transcript_path for transcript_path in (CLAUDE_FOLDER / "projects").glob("*/*.jsonl")}
-
-
-def recent_chats(loom_project: Project, task_ids: set[str]) -> dict[str, str]:
-    """The last conversation of each task, when it is recent: a preflight can wait there for the human."""
-    session_records = json_records(loom_project.root_path / ".claude/loom/session-tasks.jsonl")
-    last_sessions = {record["taskId"]: record["sessionId"] for record in session_records if record.get("taskId") in task_ids}
-    chat_notes = {}
-    for task_id, session_id in last_sessions.items():
-        transcript_path = transcripts_by_session().get(session_id)
-        if transcript_path is not None:
-            changed_at = datetime.fromtimestamp(transcript_path.stat().st_mtime)
-            if datetime.now() - changed_at < RECENT_CHAT_AGE:
-                chat_notes[task_id] = f"last chat {changed_at:%Y-%m-%d %H:%M} {session_id}"
-    return chat_notes
-
-
-def message_text(message_record: dict) -> str:
-    message_content = message_record["message"]["content"]
-    if isinstance(message_content, str):
-        return message_content
-    return "\n".join(content_block["text"] for content_block in message_content if content_block.get("type") == "text")
-
-
-def print_last_message(session_id: str) -> None:
-    transcript_path = transcripts_by_session().get(session_id)
-    if transcript_path is None:
-        raise SystemExit(f"no transcript for the session {session_id}")
-    chat_records = [
-        record
-        for record in json_records(transcript_path)
-        if record.get("type") in ("user", "assistant") and not record.get("isSidechain") and message_text(record)
-    ]
-    if not chat_records:
-        raise SystemExit(f"no message in the session {session_id}")
-    print(f"{chat_records[-1]['type']}, {chat_records[-1].get('timestamp')}\n\n{message_text(chat_records[-1])}")
-
-
 def last_change(loom_project: Project, open_task: Task) -> str:
     if open_task.file_path is None:
         return "-"
@@ -244,9 +191,8 @@ def last_change(loom_project: Project, open_task: Task) -> str:
 
 
 def print_tasks(loom_project: Project, project_tasks: list[Task], task_positions: dict[str, str]) -> None:
-    chat_notes = recent_chats(loom_project, {open_task.task_id for open_task in project_tasks})
     for open_task in project_tasks:
-        task_warnings = [chat_notes[open_task.task_id]] if open_task.task_id in chat_notes else []
+        task_warnings = []
         if open_task.file_path is None:
             task_warnings.append("no task file")
         if open_task.unreadable_dependencies:
@@ -257,15 +203,20 @@ def print_tasks(loom_project: Project, project_tasks: list[Task], task_positions
 
 
 def open_objects(loom_project: Project, folder_name: str) -> list[tuple[Path, str, dict[str, str]]]:
-    """The path, the text and the front matter of every object that waits for the human: a proposal of the triage does too."""
+    """The path, the text and the front matter of every object without an outcome, a proposal of the triage included."""
     file_texts = [(file_path, read_text(file_path)) for file_path in loom_project.architecture_files(f"{folder_name}/*.md")]
     all_objects = [(file_path, file_text, front_matter(file_text)) for file_path, file_text in file_texts]
     return [found_object for found_object in all_objects if found_object[2].get("status") in WAITING_STATUSES]
 
 
-def draft_objects(loom_project: Project) -> list[tuple[Path, str]]:
-    file_texts = [(file_path, read_text(file_path)) for file_path in loom_project.architecture_files("**/*.md")]
-    return [file_pair for file_pair in file_texts if front_matter(file_pair[1]).get("status") == "draft"]
+def unexamined_change_requests(loom_project: Project) -> list[tuple[Path, str, dict[str, str]]]:
+    all_requests = open_objects(loom_project, "change-requests")
+    return [found_object for found_object in all_requests if found_object[2]["status"] == "open"]
+
+
+def draft_count(loom_project: Project) -> int:
+    file_paths = loom_project.architecture_files("**/*.md")
+    return sum(front_matter(read_text(file_path)).get("status") == "draft" for file_path in file_paths)
 
 
 def work_requests(loom_project: Project) -> list[tuple[str, str, str, str]]:
@@ -322,24 +273,16 @@ def print_gaps(loom_project: Project) -> None:
 def print_requests(loom_project: Project, line_indent: str = "") -> None:
     for request_id, request_date, request_words, request_status in work_requests(loom_project):
         request_reference = f"{loom_project.project_name}·{request_id}"
-        proposal_note = " | has a proposal" if request_status == "proposed" else ""
-        if request_status in WAITING_STATUSES:
-            print(f"{line_indent}- RQ {request_reference} | {request_date} | {request_words}{proposal_note}")
+        if request_status == "open":
+            print(f"{line_indent}- RQ {request_reference} | {request_date} | {request_words}")
         elif not request_status:
             print(f"{line_indent}- UNREADABLE RQ {request_reference} | the row has no valid status")
 
 
 def print_architecture(loom_project: Project) -> None:
-    for file_path, file_text, file_header in open_objects(loom_project, "change-requests"):
-        blocked_work = file_header.get("blocking", "no")
-        proposal_note = " | has a proposal" if "\n## Proposal" in file_text else ""
-        print(f"- CR {file_path.stem} | blocking: {blocked_work} | {first_heading(file_text)}{proposal_note}")
-    for _, file_text, file_header in open_objects(loom_project, "open-questions"):
-        question_reference = f"{loom_project.project_name}·{file_header.get('id')}"
-        print(f"- OQ {question_reference} | {file_header.get('date')} | {first_heading(file_text)}")
+    for file_path, file_text, file_header in unexamined_change_requests(loom_project):
+        print(f"- CR {file_path.stem} | blocking: {file_header.get('blocking', 'no')} | {first_heading(file_text)}")
     print_requests(loom_project)
-    for file_path, file_text in draft_objects(loom_project):
-        print(f"- DRAFT {file_path.relative_to(loom_project.root_path)} | {first_heading(file_text)}")
     print_gaps(loom_project)
 
 
@@ -353,11 +296,11 @@ def print_project(loom_project: Project, project_tasks: list[Task], task_positio
 
 
 def print_below_threshold(loom_project: Project, project_tasks: list[Task], task_positions: dict[str, str]) -> None:
-    open_requests = open_objects(loom_project, "change-requests")
+    request_count = len(open_objects(loom_project, "change-requests"))
     unplaced_count = sum(task_positions[open_task.task_reference] == "unplaced" for open_task in project_tasks)
     task_counts = f"{len(project_tasks)} open tasks, {unplaced_count} unplaced"
-    print(f"- {loom_project.project_name}: {task_counts}, {len(open_requests)} open CR")
-    for file_path, file_text, file_header in open_requests:
+    print(f"- {loom_project.project_name}: {task_counts}, {request_count} CR")
+    for file_path, file_text, file_header in unexamined_change_requests(loom_project):
         blocked_work = file_header.get("blocking", "no")
         if blocked_work not in ("", "no"):
             print(f"  - BLOCKING CR {file_path} | blocks {blocked_work} | {first_heading(file_text)}")
@@ -371,7 +314,6 @@ def parse_arguments() -> argparse.Namespace:
     argument_parser.add_argument("--above", default="", help="projects above the threshold, in order; all when absent")
     argument_parser.add_argument("--shared", help="project with the common objects; the one of the current folder when absent")
     argument_parser.add_argument("--projects", metavar="REGISTRY", help="registry of the projects; found by name when absent")
-    argument_parser.add_argument("--last-message", metavar="SESSION", help="print only the last message of a chat")
     return argument_parser.parse_args()
 
 
@@ -400,8 +342,8 @@ def print_totals(shown_projects: list[Project], task_positions: dict[str, str]) 
     request_count = sum(len(open_objects(loom_project, "change-requests")) for loom_project in shown_projects)
     question_count = sum(len(open_objects(loom_project, "open-questions")) for loom_project in shown_projects)
     idea_count = sum(waiting_request_count(loom_project) for loom_project in shown_projects)
-    draft_count = sum(len(draft_objects(loom_project)) for loom_project in shown_projects)
-    architecture_counts = f"{request_count} CR, {question_count} OQ, {idea_count} RQ, {draft_count} DRAFT"
+    draft_total = sum(draft_count(loom_project) for loom_project in shown_projects)
+    architecture_counts = f"{request_count} CR, {question_count} OQ, {idea_count} RQ, {draft_total} DRAFT"
     print(f"total: {architecture_counts}, {unplaced_count} unplaced tasks")
 
 
@@ -429,7 +371,7 @@ def print_open_work(requested_names: str, registry_path: Path, given_shared: str
     print_totals([projects_by_name[project_name] for project_name in above_names], task_positions)
     for project_name in above_names:
         print_project(projects_by_name[project_name], tasks_by_project[project_name], task_positions)
-    print("\n# Projects below the threshold: only the counts, what blocks a work and the Requests that wait")
+    print("\n# Projects below the threshold: only the counts, the blocking CR and the Requests not examined yet")
     print_totals([projects_by_name[project_name] for project_name in below_names], task_positions)
     for project_name in below_names:
         print_below_threshold(projects_by_name[project_name], tasks_by_project[project_name], task_positions)
@@ -437,11 +379,8 @@ def print_open_work(requested_names: str, registry_path: Path, given_shared: str
 
 def run_command() -> None:
     command_arguments = parse_arguments()
-    if command_arguments.last_message:
-        print_last_message(command_arguments.last_message)
-    else:
-        registry_path = find_registry(command_arguments.projects)
-        print_open_work(command_arguments.above, registry_path, command_arguments.shared)
+    registry_path = find_registry(command_arguments.projects)
+    print_open_work(command_arguments.above, registry_path, command_arguments.shared)
 
 
 if __name__ == "__main__":
