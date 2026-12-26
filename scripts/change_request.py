@@ -233,6 +233,10 @@ class RequestFile:
         return self.fields.get("status")
 
     @property
+    def is_concluded(self) -> bool:
+        return bool(self.original_text) and self.status == "closed"
+
+    @property
     def is_blocking(self) -> bool:
         return self.fields.get("blocking", "no") not in ("no", "")
 
@@ -263,7 +267,7 @@ class RequestFile:
         The original text comes back whenever HEAD does not record the new one, also after a signal.
         """
         if self.read_text() != self.original_text:
-            raise RequestChanged(self.relative_path)
+            raise RequestChanged(f"{self.relative_path} changed meanwhile")
         try:
             self.file_path.write_bytes(new_text.encode("utf-8"))
             return self.run_commit(commit_message)

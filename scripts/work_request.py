@@ -20,6 +20,10 @@ ROW_START = re.compile(r"^\|\s*(RQ[1-9]\d*)\s*\|")
 CELL_BORDER = re.compile(r"(?<!\\)\|")
 COLUMN_COUNT = 5  # Id, Data, Request, Stato, Esito
 OUTCOME_LABEL = re.compile(r"^\*\*Esito\*\*: `([a-z-]+)`", re.MULTILINE)
+DISCARD_OUTCOME = "discard"
+CONCLUDED_STATUSES = ("taken", "closed", "discarded")
+ARCHITECTURE_FOLDER = Path(WORK_REQUESTS_PATH).parent
+OBJECT_ID = re.compile(r"[A-Z]+\d+(?=-)")
 SESSION_LABEL = re.compile(r"^\*\*Conversazione\*\*: `([^`]+)`", re.MULTILINE)
 
 
@@ -102,6 +106,28 @@ def with_status(file_text: str, request_id: str, status: str, outcome_text: str 
                   file_text, count=1, flags=re.MULTILINE)
 
 
+def reason_cell(reason_text: str) -> str:
+    """A reason that stays in one cell of one row."""
+    return CELL_BORDER.sub(r"\\|", " ".join(reason_text.split()))
+
+
+def object_link(project_root: Path, link_path: str) -> str:
+    """The link to an object, `<path from architecture/>[#<id inside the file>]`; InvalidRequest when it does not exist.
+
+    An idea becomes an object of the architecture and never a task, so a file outside a folder `architecture/` is refused.
+    """
+    file_name, _, inner_id = link_path.partition("#")
+    object_path = (project_root / ARCHITECTURE_FOLDER / file_name).resolve()
+    if not object_path.is_file():
+        raise InvalidRequest(f"no object at {link_path}, as a path from {ARCHITECTURE_FOLDER}/")
+    if ARCHITECTURE_FOLDER.name not in object_path.parent.parts:
+        raise InvalidRequest(f"{link_path} is not an object of {ARCHITECTURE_FOLDER}/")
+    if inner_id and not re.search(rf"\b{re.escape(inner_id)}\b", object_path.read_text(encoding="utf-8")):
+        raise InvalidRequest(f"{file_name} does not contain {inner_id}")
+    id_match = OBJECT_ID.match(object_path.name)
+    return f"[{inner_id or (id_match[0] if id_match else object_path.stem)}]({link_path})"
+
+
 def proposal_section(request_id: str, proposal: SolutionProposal, session_id: str) -> str:
     paragraphs = [
         f"## {request_id}",
@@ -138,6 +164,10 @@ class WorkRequest(RequestFile):
     @property
     def status(self) -> str:
         return parse_row(self.request_row).status if self.request_row else ""
+
+    @property
+    def is_concluded(self) -> bool:
+        return self.status in CONCLUDED_STATUSES
 
     @property
     def is_blocking(self) -> bool:
@@ -178,7 +208,7 @@ class WorkRequest(RequestFile):
         for _ in range(LOCK_ATTEMPTS):
             current_text = self.read_text()
             if self.own_text(current_text) != self.own_text(self.original_text):
-                raise RequestChanged(self.request_address)
+                raise RequestChanged(f"{self.request_address} changed meanwhile")
             if current_text == self.committed_text():
                 self.original_text = current_text
                 return
@@ -189,6 +219,10 @@ class WorkRequest(RequestFile):
         """The file with the proposal that waits for the human; nothing is applied without them, so nothing can fail."""
         with_row = with_status(without_section(self.original_text, self.request_id), self.request_id, "proposed")
         return f"{with_row.rstrip()}\n\n{proposal_section(self.request_id, proposal, session_id)}\n"
+
+    def concluded_text(self, status: str, outcome_text: str) -> str:
+        """The file with the answer of the human in the row, and without the proposal."""
+        return with_status(without_section(self.original_text, self.request_id), self.request_id, status, outcome_text)
 
 
 def named_request_id(request_path: str) -> str:

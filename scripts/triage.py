@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -IB
-"""The triage of the change requests: one conversation for each request, which writes a proposal in its file.
+"""The triage of the change requests and of the Requests: one conversation for each, which writes a proposal in its file.
 
 Usage:
   triage.py enqueue --delegation <file> --projects <registry.json> --shared <folder>
@@ -12,8 +12,10 @@ Usage:
   triage.py run-answer (--decision approve|reject | --decision delegate --delegation-row <row>)
                        [--permission-mode <mode>] <request>
   triage.py close --project <id> --projects <registry.json> --decision approve|leave <request>
+  triage.py record (--status taken --link <path> | --status discarded --reason-file <file>) <request>
 
-<request> is the file of a change request, as a path from the root of the project; `enqueue` accepts its name alone.
+<request> is the file of a change request, as a path from the root of the project; `enqueue` accepts its name alone. It
+can also be a Request, an idea of the human, as `architecture/architecture-work-requests.md#RQ<n>` or as `RQ<n>`.
 --delegation is the file of the human with the case types and the delegated outcomes, in the format that
 check-delegation.py describes. --projects is the registry, a JSON file with the key `projects`, id -> root: every triage
 can read the files of all of them. --shared is the folder `architecture/` with the objects common to several projects.
@@ -77,9 +79,19 @@ of the human: the human answers from the detail of the request, and reads the ch
   proposal is `archive`, which needs no other change, and `leave` when the human decides not to intervene.
   With `approve` the outcome also carries the summary of the proposal, and nobody verifies the fact again
 
+A Request is a row of a file that every session shares, and the commands work on it as on a change request, except that:
+- `run` gives the conversation the row alone, writes the proposal in the section `## RQ<n>` of the same file, and always
+  leaves it to the human, whatever the delegation allows. `discarded` concerns a change of that row alone, and a commit
+  waits up to LOCK_ATTEMPTS seconds for a session that is adding another row
+- `record` is run by the conversation, in the project, when the human confirmed an outcome and its objects are written.
+  It writes in the row `taken` with the link, a path from `architecture/` that may end with `#` and the id of a
+  requirement, or `discarded` with the reason. `--reason-file -` reads the standard input
+- `close` accepts `leave` alone, which discards the Request, and refuses it when the proposal is already to discard it
+- `run-answer` prints `closed` when the row is concluded. It refuses the decision `delegate`
+
 Exit codes of `run` and `run-answer`: 0 the job worked, whatever the outcome · 1 a fault: the conversation, git, or a
 file that cannot be read · 2 wrong usage · 143 stopped by SIGTERM. Exit codes of `enqueue` and `answer`: 0 jobs
-written or listed · 2 nothing written. Exit codes of `close`: 0 closed · 1 a fault, or a hook that refused the commit,
+written or listed · 2 nothing written. Exit codes of `close` and `record`: 0 closed · 1 a fault, or a hook that refused the commit,
 and the file is the original one · 2 wrong usage, or a request that cannot be closed so.
 """
 
@@ -100,7 +112,7 @@ sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))  # -I leaves out the folder of 
 from activity_models import activity_setting, resumed_setting  # noqa: E402
 from change_request import (  # noqa: E402
     ARCHIVE_OUTCOME, REQUESTS_FOLDER, InvalidRequest, RequestChanged, RequestFile, applied_text,
-    SolutionProposal, human_closed_text, proposal_outcome, proposal_summary, read_fields,
+    SolutionProposal, human_closed_text, proposal_outcome, proposal_summary,
 )
 from conversation import ConversationError  # noqa: E402
 from delegation import (  # noqa: E402
@@ -114,7 +126,7 @@ from theme_and_moment import known_open_steps, known_themes, open_steps_of_roadm
 from triage_conversation import (  # noqa: E402
     TriageConversation, WorkRequestConversation, answer_conversation, output_schemas, solution_schemas, timing_schemas,
 )
-from work_request import WorkRequest, named_request_id  # noqa: E402
+from work_request import DISCARD_OUTCOME, WorkRequest, named_request_id, object_link, reason_cell  # noqa: E402
 
 CONTRACT_PATH = PLUGIN_ROOT / "triage" / "contract.md"
 RESERVED_ACTIONS_HEADER = ["Id", "Azione o caso"]
@@ -139,6 +151,7 @@ CLOSINGS = {
     "leave": ("rejected", "L'umano ha deciso di non intervenire: la change request è chiusa senza altre modifiche, e la "
                           "soluzione della sezione `## Proposal` non è stata eseguita."),
 }
+REFUSED_PROPOSAL_REASON = "l'umano ha respinto la proposta"
 # The lane launches the job with the lowest name: the human waits for an answer, and the triages start with the year.
 ANSWER_JOB_PREFIX = "0-answer"
 EXECUTION_JOB_PREFIX = "1-delegated"
@@ -173,6 +186,13 @@ def unavailable_reason(request_file: RequestFile, busy_keys: set[tuple[str, str]
     if request_key(request_file) in busy_keys:
         return "its triage is already in the queue or running"
     return request_file.unavailable_reason()
+
+
+def named_request(project_root: Path, request_path: str) -> RequestFile:
+    """The request that the human names, also with the id of a Request or the name of a file alone."""
+    if named_request_id(request_path):
+        return request_at(project_root, request_path)
+    return RequestFile(project_root, f"{REQUESTS_FOLDER}/{Path(request_path).name}")
 
 
 def named_requests(
@@ -339,6 +359,19 @@ def examined_text(request_file: RequestFile) -> str:
     return f"<change-request>\n{request_file.original_text.strip()}\n</change-request>\n"
 
 
+def recording_lines(request_file: WorkRequest) -> str:
+    """The commands that the contract refers to, for the conversation that wrote the objects of a confirmed outcome."""
+    record_command = f"{Path(__file__).resolve()} record --status"
+    return (
+        "- comandi che aggiornano la riga dopo la risposta dell'umano, dalla cartella del progetto. Il link è un path "
+        "relativo a `architecture/`, e per un requirement finisce con il suo id, come `requirements/<feature>.md#R<n>`. "
+        "Se lo script non esiste più, la sua versione attuale è sotto l'`installPath` di loom-architect in "
+        "`~/.claude/plugins/installed_plugins.json`:\n\n"
+        f"```bash\n{record_command} taken --link <path> {request_file.request_address}\n\n"
+        f"{record_command} discarded --reason-file - {request_file.request_address} <<'EOF'\n<motivo>\nEOF\n```\n\n"
+    )
+
+
 def first_message(
     contract_text: str, case_types_section: str, request_file: RequestFile, projects: dict[str, str],
     arguments: argparse.Namespace
@@ -359,6 +392,7 @@ def first_message(
         f"- permessi della prima fase: passano i comandi che leggono i file, e i comandi di git che leggono la storia "
         f"del progetto corrente. Vengono negati i comandi di git su un altro progetto, come `git -C`, i cicli della "
         f"shell e ogni redirezione verso un file\n\n"
+        f"{recording_lines(request_file) if is_work_request else ''}"
         f"{examined_text(request_file)}"
     )
 
@@ -433,7 +467,7 @@ def answer_job(request_file: RequestFile, job_label: str, *answer_options: str) 
         "lane": TRIAGE_LANE,
         "cwd": str(request_file.project_root),
         "timeout_seconds": TIMEOUT_SECONDS,
-        "command": [str(Path(__file__).resolve()), "run-answer", *answer_options, request_file.relative_path],
+        "command": [str(Path(__file__).resolve()), "run-answer", *answer_options, request_file.request_address],
         "label": job_label,
     }
 
@@ -518,19 +552,15 @@ def run_triage(arguments: argparse.Namespace) -> int:
 
 
 # <editor-fold desc="the answer of the human">
-def named_request(project_root: Path, request_path: str) -> RequestFile:
-    return RequestFile(project_root, f"{REQUESTS_FOLDER}/{Path(request_path).name}")
-
-
 def enqueue_answer(arguments: argparse.Namespace) -> int:
     check_shuttle_home(arguments.shuttle_home)
     request_file = named_request(project_root_of(arguments), arguments.request)
     if request_key(request_file) in busy_requests(arguments.shuttle_home, "run-answer"):
-        raise WrongUsage(f"{request_file.relative_path}: an answer is already in the queue or running")
-    reason = request_file.unavailable_reason("proposed") or ("" if request_file.fields.get("triage-session")
+        raise WrongUsage(f"{request_file.request_address}: an answer is already in the queue or running")
+    reason = request_file.unavailable_reason("proposed") or ("" if request_file.triage_session
                                                               else "no conversation of the triage")
     if reason:
-        raise WrongUsage(f"{request_file.relative_path}: {reason}")
+        raise WrongUsage(f"{request_file.request_address}: {reason}")
     job_name = f"{ANSWER_JOB_PREFIX}-{utc_stamp()}-{slug_of(arguments.project_id, request_file)}"
     write_job(arguments.shuttle_home / "queue", job_name, answer_job(
         request_file, f"risposta al triage · {arguments.project_id}/{request_file.request_slug}",
@@ -562,9 +592,11 @@ def run_answer(arguments: argparse.Namespace) -> int:
     if not run_folder:
         raise WrongUsage("run-answer is a job of the shuttle: write it with answer")
     message_text = answer_message(arguments)
-    request_file = RequestFile(Path.cwd(), arguments.request)
+    request_file = request_at(Path.cwd(), arguments.request)
+    if arguments.decision == DELEGATE_DECISION and isinstance(request_file, WorkRequest):
+        raise WrongUsage("a Request is never executed under the delegation")
     reason = request_file.unavailable_reason("proposed")
-    session_id = request_file.fields.get("triage-session") if not reason else ""
+    session_id = request_file.triage_session if not reason else ""
     if not session_id:
         print(f"skipped  {arguments.request}: {reason or 'no conversation of the triage'}")
         return 0
@@ -573,17 +605,67 @@ def run_answer(arguments: argparse.Namespace) -> int:
     turn = answer_conversation(request_file.project_root, session_id, message_text, arguments.permission_mode, setting)
     Path(run_folder, "tokens.txt").write_text(f"{turn.spent_tokens}\n", encoding="utf-8")
     print(str(turn.checked_result().get("result") or "").strip())
-    current_text = request_file.read_text()
-    current_fields = read_fields(current_text) if current_text else {}
-    is_closed = current_fields.get("status") == "closed"
-    print(f"{'closed' if is_closed else 'waiting'}  {arguments.request}  {push_result(request_file)}")
-    if is_closed and arguments.decision == DELEGATE_DECISION:
-        check_delegated_closing(current_fields)
+    answered_file = request_at(Path.cwd(), arguments.request)
+    print(f"{'closed' if answered_file.is_concluded else 'waiting'}  {arguments.request}  {push_result(request_file)}")
+    if answered_file.is_concluded and arguments.decision == DELEGATE_DECISION:
+        check_delegated_closing(answered_file.fields)
     return 0
+
+
+def closing_result(request_file: RequestFile, refusal_text: str) -> int:
+    """Pushes the commit of a closing, unless a hook refused it; returns the exit code."""
+    if refusal_text:
+        print(f"commit refused:\n{refusal_text}\nrefused  {request_file.request_address}")
+        return 1
+    print(f"closed  {request_file.request_address}  {push_result(request_file)}")
+    return 0
+
+
+def conclude_work_request(work_request: WorkRequest, status: str, outcome_text: str) -> int:
+    """Writes the answer of the human in the row of the Request, and removes its proposal."""
+    work_request.refresh()
+    refusal_text = work_request.commit_text(work_request.concluded_text(status, outcome_text),
+                                            f"{work_request.commit_subject}, {status}")
+    return closing_result(work_request, refusal_text)
+
+
+def leave_work_request(work_request: WorkRequest, decision: str) -> int:
+    reason = work_request.unavailable_reason("proposed")
+    if not reason and decision != "leave":
+        reason = "without its conversation the proposal on a Request can only be refused, with leave"
+    if not reason and work_request.proposed_outcome == DISCARD_OUTCOME:
+        reason = "the proposal is already to discard it: the human confirms that, or writes what they want"
+    if reason:
+        raise WrongUsage(f"{work_request.request_address}: {reason}")
+    return conclude_work_request(work_request, "discarded", REFUSED_PROPOSAL_REASON)
+
+
+def read_reason(reason_path: str) -> str:
+    return sys.stdin.read() if reason_path == "-" else Path(reason_path).read_text(encoding="utf-8")
+
+
+def record_answer(arguments: argparse.Namespace) -> int:
+    """What the conversation runs, after the human confirmed an outcome and its objects are written."""
+    work_request = request_at(Path.cwd(), arguments.request)
+    if not isinstance(work_request, WorkRequest):
+        raise WrongUsage(f"not a Request: {arguments.request}")
+    is_taken = arguments.status == "taken"
+    if bool(arguments.link) != is_taken or bool(arguments.reason_file) == is_taken:
+        raise WrongUsage("taken goes with --link alone, and discarded with --reason-file alone")
+    reason = work_request.unavailable_reason("proposed")
+    if reason:
+        raise WrongUsage(f"{work_request.request_address}: {reason}")
+    outcome_text = (object_link(work_request.project_root, arguments.link) if is_taken
+                    else reason_cell(read_reason(arguments.reason_file)))
+    if not outcome_text:
+        raise WrongUsage("the reason is empty")
+    return conclude_work_request(work_request, arguments.status, outcome_text)
 
 
 def close_request(arguments: argparse.Namespace) -> int:
     request_file = named_request(project_root_of(arguments), arguments.request)
+    if isinstance(request_file, WorkRequest):
+        return leave_work_request(request_file, arguments.decision)
     reason = request_file.unavailable_reason("proposed")
     if not reason and arguments.decision == "approve" and proposal_outcome(request_file.original_text) != ARCHIVE_OUTCOME:
         reason = "without its conversation only a proposal of archiving is approved"
@@ -594,12 +676,8 @@ def close_request(arguments: argparse.Namespace) -> int:
         summary_text = proposal_summary(request_file.original_text)
         outcome_text = "\n\n".join(filter(None, [outcome_text, summary_text]))
     refusal_text = request_file.commit_text(human_closed_text(request_file.original_text, review, outcome_text),
-                                            f"change request: {request_file.request_slug}")
-    if refusal_text:
-        print(f"commit refused:\n{refusal_text}\nrefused  {request_file.relative_path}")
-        return 1
-    print(f"closed  {request_file.relative_path}  {push_result(request_file)}")
-    return 0
+                                            request_file.commit_subject)
+    return closing_result(request_file, refusal_text)
 # </editor-fold>
 
 
@@ -619,7 +697,7 @@ def parse_arguments() -> argparse.Namespace:
     queue_arguments.add_argument("--shuttle-home", type=absolute_path, default=os.environ.get("LOOM_SHUTTLE_HOME"))
     answer_arguments = argparse.ArgumentParser(add_help=False)
     answer_arguments.add_argument("--permission-mode", default=DEFAULT_PERMISSION_MODE, choices=PERMISSION_MODES)
-    request_help = "the change request, as a path from the root of the project or as the name of its file"
+    request_help = "the change request, as a path or as the name of its file, or the Request, as its address or its id"
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     enqueue_parser = commands.add_parser("enqueue", parents=[triage_arguments, queue_arguments])
@@ -642,12 +720,18 @@ def parse_arguments() -> argparse.Namespace:
     close_parser = commands.add_parser("close", parents=[project_arguments, registry_arguments])
     close_parser.add_argument("--decision", required=True, choices=list(CLOSINGS))
     close_parser.add_argument("request", help=request_help)
+    record_parser = commands.add_parser("record")
+    record_parser.add_argument("--status", required=True, choices=["taken", "discarded"])
+    record_parser.add_argument("--link", default="", metavar="PATH", help="the main object, as a path from architecture/")
+    record_parser.add_argument("--reason-file", default="", metavar="FILE",
+                               help="the file with the reason; - is the standard input")
+    record_parser.add_argument("request", help="the address of the Request, from the working directory")
     return parser.parse_args()
 
 
 COMMANDS = {
     "enqueue": enqueue_triages, "run": run_triage, "answer": enqueue_answer, "run-answer": run_answer,
-    "close": close_request,
+    "close": close_request, "record": record_answer,
 }
 # A command that writes the queue writes nothing when it fails: an error of whoever runs it, and not a fault.
 NOTHING_DONE_ON_FAILURE = {"enqueue", "answer"}
@@ -663,7 +747,7 @@ def main() -> int:
     except WrongUsage as error:
         print(f"triage {arguments.command}: {error}", file=sys.stderr)
         return 2
-    except (ConversationError, InvalidDelegation, InvalidRequest, OSError) as error:
+    except (ConversationError, InvalidDelegation, InvalidRequest, RequestChanged, OSError) as error:
         print(f"triage {arguments.command}: {error}", file=sys.stderr)
         return 2 if arguments.command in NOTHING_DONE_ON_FAILURE else 1
 
