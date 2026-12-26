@@ -27,12 +27,15 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/awaiting-human.py" > .state-analysis/awai
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/state-analysis/collect_state.py" --above "$(cat .state-analysis/attention.txt 2>/dev/null)"
 ```
 
-**Il primo comando scrive l'elenco di ciò che aspetta l'umano**, in tutti i progetti e già in ordine. Leggi il file per intero, in più parti se è lungo. `entries` contiene una voce per ogni domanda di una task, change request e Request con una proposta, draft, open question aperta, e per il kill switch dello shuttle:
+**Il primo comando scrive l'elenco di ciò che aspetta l'umano**, in tutti i progetti e già in ordine. Leggi tutte le voci, in più parti se l'elenco è lungo: gli ultimi tre punti dicono che cosa puoi abbreviare. `entries` contiene una voce per ogni domanda di una task, change request e Request con una proposta, draft, open question aperta, e per il kill switch dello shuttle:
 
 - **`stops_work`** vale `true` quando la voce ferma un lavoro, e `blocks` dice quale. Di un progetto sotto la soglia considera soltanto queste voci
 - **`question` e `recommendation`** sono copiate dall'oggetto, che si trova in `path`, dalla root di `project`. `waiting_since` dice da quando la voce aspetta, e `chat` è l'id della chat da riprendere
 - **una domanda che manca dall'elenco non va cercata nelle chat**: l'elenco esclude quelle con una risposta in arrivo e quelle di cui si occupa ancora un agente
 - **`unreadable`** contiene i file che il comando non ha potuto leggere. Se non è vuoto l'elenco è incompleto, e l'analisi lo dichiara (§4). Se il comando fallisce l'elenco manca del tutto: prosegui con il resto, e dichiara anche questo
+- **le voci con `stops_work` si leggono per intero**, in ogni progetto
+- **delle altre voci puoi abbreviare soltanto `recommendation`**, alla fine di una frase e conservando almeno la prima. `question` si legge per intero
+- **prima di riunire più voci in una proposta sola** rileggi per intero le loro raccomandazioni: una differenza può trovarsi nella parte abbreviata
 
 **Il secondo comando stampa il lavoro aperto.** Per ogni task riporta la posizione: `running`, `roadmap …`, `blocked by …` oppure `unplaced`, cioè da collocare. Le change request e le Request che stampa sono quelle che il triage non ha ancora esaminato, e che quindi mancano dall'elenco. Dei progetti sotto la soglia stampa solo i numeri, le change request che bloccano un lavoro e le Request.
 
