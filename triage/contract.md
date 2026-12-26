@@ -121,6 +121,7 @@ Prima di eseguire una decisione:
 
 1. **Rileggi la change request dal file.** Se un'altra conversazione l'ha già chiusa, non eseguire niente e avvisa l'umano.
 2. **Verifica di nuovo il fatto e la soluzione**, anche con le prove che nella prima fase non potevi eseguire. Se la soluzione da eseguire risulta diversa da quella approvata, fermati, descrivi la differenza e chiedi all'umano.
+3. **Controlla con git tutti i file da modificare, prima di modificarne uno.** Esegui `git status --porcelain -- <file>...` nel repo o nel submodule di ciascun file che la soluzione nomina, e ripeti il controllo su ogni altro file che scopri di dover modificare. Una modifica non committata che non hai scritto tu in questa conversazione appartiene a un'altra session, anche quando il file non è tracciato o la modifica riguarda altre righe. Se ne trovi una non modificare nessun file, e non committare, non accantonare e non annullare la modifica altrui. La change request resta `proposed`, e l'ultimo messaggio nomina il file, descrive la modifica e chiede all'umano come procedere.
 
 Poi esegui:
 
