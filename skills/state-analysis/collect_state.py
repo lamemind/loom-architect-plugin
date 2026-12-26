@@ -2,9 +2,10 @@
 """Prints the open work of every registered project: tasks, change requests, open questions, Requests, drafts and gaps.
 
 Reads the files of the projects and never writes. The position of a task is the first true condition: `running`, in a
-roadmap, `blocked by` an open dependency, `unplaced`. The open Requests are printed for every project, also below the
-attention threshold, because an idea of the human waits there for an evaluation. A gap is something the architecture
-already wants, that is missing and has no task: an increment of a capability, a row of an assessment, a requirement.
+roadmap, `blocked by` an open dependency, `unplaced`. The Requests that are open, or that have a proposal of the triage,
+are printed for every project, also below the attention threshold, because an idea of the human waits there. A gap is
+something the architecture already wants, that is missing and has no task: an increment of a capability, a row of an
+assessment, a requirement.
 
 Usage: collect_state.py [--above project,project,...] [--shared <project>] [--projects <registry>]
        collect_state.py --last-message <session id>
@@ -25,7 +26,7 @@ from pathlib import Path
 
 WAITING_STATUSES = {"open", "proposed"}
 OPEN_REQUIREMENT_STATES = ("non soddisfatto", "in parte", "rinviato")
-REQUEST_STATUSES = {"open", "taken", "closed", "discarded"}
+REQUEST_STATUSES = {*WAITING_STATUSES, "taken", "closed", "discarded"}
 CLAUDE_FOLDER = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
 REGISTRY_NAME = "loom-projects.json"
 RECENT_CHAT_AGE = timedelta(days=14)
@@ -324,8 +325,8 @@ def work_requests(loom_project: Project) -> list[tuple[str, str, str, str]]:
     return found_requests
 
 
-def open_request_count(loom_project: Project) -> int:
-    return sum(request_status == "open" for *_, request_status in work_requests(loom_project))
+def waiting_request_count(loom_project: Project) -> int:
+    return sum(request_status in WAITING_STATUSES for *_, request_status in work_requests(loom_project))
 
 
 def folder_records(loom_project: Project, folder_name: str) -> list[tuple[str, dict[str, str]]]:
@@ -367,8 +368,9 @@ def print_gaps(loom_project: Project) -> None:
 def print_requests(loom_project: Project, line_indent: str = "") -> None:
     for request_id, request_date, request_words, request_status in work_requests(loom_project):
         request_reference = f"{loom_project.project_name}·{request_id}"
-        if request_status == "open":
-            print(f"{line_indent}- RQ {request_reference} | {request_date} | {request_words}")
+        proposal_note = " | has a proposal" if request_status == "proposed" else ""
+        if request_status in WAITING_STATUSES:
+            print(f"{line_indent}- RQ {request_reference} | {request_date} | {request_words}{proposal_note}")
         elif not request_status:
             print(f"{line_indent}- UNREADABLE RQ {request_reference} | the row has no valid status")
 
@@ -443,7 +445,7 @@ def print_totals(shown_projects: list[Project], task_positions: dict[str, str]) 
     )
     request_count = sum(len(open_objects(loom_project, "change-requests")) for loom_project in shown_projects)
     question_count = sum(len(open_objects(loom_project, "open-questions")) for loom_project in shown_projects)
-    idea_count = sum(open_request_count(loom_project) for loom_project in shown_projects)
+    idea_count = sum(waiting_request_count(loom_project) for loom_project in shown_projects)
     draft_count = sum(len(draft_objects(loom_project)) for loom_project in shown_projects)
     architecture_counts = f"{request_count} CR, {question_count} OQ, {idea_count} RQ, {draft_count} DRAFT"
     print(f"total: {architecture_counts}, {unplaced_count} unplaced tasks")
@@ -473,7 +475,7 @@ def print_open_work(requested_names: str, registry_path: Path, given_shared: str
     print_totals([projects_by_name[project_name] for project_name in above_names], task_positions)
     for project_name in above_names:
         print_project(projects_by_name[project_name], tasks_by_project[project_name], task_positions)
-    print("\n# Projects below the threshold: only the counts, what blocks a work and the open Requests")
+    print("\n# Projects below the threshold: only the counts, what blocks a work and the Requests that wait")
     print_totals([projects_by_name[project_name] for project_name in below_names], task_positions)
     for project_name in below_names:
         print_below_threshold(projects_by_name[project_name], tasks_by_project[project_name], task_positions)

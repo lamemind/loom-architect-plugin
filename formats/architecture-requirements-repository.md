@@ -31,4 +31,4 @@ togaf: C220-Part4e §7.6 Architecture Requirements Repository
 **Lo Stato vale `soddisfatto`, `in parte`, `non soddisfatto` o `rinviato`.** Con `in parte` e `non soddisfatto` riporta anche che cosa manca, e con `rinviato` il segnale osservabile che rende dovuto il requirement. Uno stato cambia solo con una prova fornita da un comando, dall'umano o da un agente che non ha scritto il codice.
 
 - **la verifica** contiene il comando che controlla ogni requirement
-- **un requirement modificato o aggiunto** cita nella colonna Fonte l'ADR della modifica, accanto alle fonti che restano valide
+- **un requirement modificato o aggiunto** cita nella colonna Fonte l'ADR della modifica, accanto alle fonti che restano valide. Un requirement nuovo derivato da una Request confermata cita il link alla Request, e il suo commit non contiene un ADR

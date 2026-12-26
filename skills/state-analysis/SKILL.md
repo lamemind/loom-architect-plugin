@@ -24,7 +24,7 @@ Se l'umano ha indicato dei progetti, scrivi i loro id in `.state-analysis/attent
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/state-analysis/collect_state.py" --above "$(cat .state-analysis/attention.txt 2>/dev/null)"
 ```
 
-Lo script stampa per ogni task la posizione: `running`, `roadmap …`, `blocked by …` oppure `unplaced`, cioè da collocare. Accanto a una task compare l'ultima chat delle ultime due settimane, con il suo id. Dei progetti sotto la soglia lo script stampa solo i numeri, le change request che bloccano un lavoro e le Request aperte.
+Lo script stampa per ogni task la posizione: `running`, `roadmap …`, `blocked by …` oppure `unplaced`, cioè da collocare. Accanto a una task compare l'ultima chat delle ultime due settimane, con il suo id. Dei progetti sotto la soglia lo script stampa solo i numeri, le change request che bloccano un lavoro e le Request aperte o con una proposta.
 
 Una riga `GAP` riporta ciò che è già previsto in `architecture/`, che manca e che non ha una task: un increment `target` di una Business Capability, una riga di un Capability Assessment con Voluto `sì`, un requirement non soddisfatto, in parte o rinviato.
 
@@ -45,7 +45,8 @@ Scegli al massimo dodici candidati, in quest'ordine:
 - **una decisione che richiede un approfondimento** diventa la proposta di una chat di architettura dedicata, e non una scelta da fare al volo
 - **una decisione che chiude più oggetti è una proposta sola**, e viene prima di una decisione che ne chiude uno. Cerca le change request e i draft che hanno la stessa risposta
 - **una change request non bloccante** diventa una proposta solo se riguarda un altro candidato o se fa parte di un gruppo
-- **una Request aperta**, `RQ` nell'output, è un'idea che l'umano ha depositato senza valutarla. La valutazione spetta a questa analisi, e l'umano la conferma: proponi uno solo fra una Vision, una open question, un ADR, una task oppure lo scarto con un motivo. Più Request con lo stesso target sono una proposta sola
+- **una Request aperta**, `RQ` nell'output, è un'idea che l'umano ha depositato senza valutarla. La valutazione spetta a questa analisi, e l'umano la conferma: proponi uno solo fra i sei esiti che `${CLAUDE_PLUGIN_ROOT}/triage/contract.md` descrive in §Gli esiti di una Request, e nessuno di essi crea una task. Più Request con lo stesso target sono una proposta sola
+- **una Request con `has a proposal`** è già stata esaminata dal triage, e aspetta la risposta dell'umano. Non valutarla di nuovo: la proposta ha il verbo Decidi, e riporta l'esito che si legge nella sezione `## RQ<n>` di `architecture/architecture-work-requests.md`
 - **un `GAP`** diventa la proposta di una chat di architettura, con il verbo Progetta. Più righe con lo stesso target sono una proposta sola. Escludi un `GAP` che la roadmap contiene già in un passo aperto, o in un work package in attesa la cui condizione non si è verificata, un requirement a cui manca soltanto una verifica, e un requirement rinviato il cui segnale non è scattato: controlla il segnale prima di proporlo
 - **una task `running`** diventa una proposta solo se aspetta l'umano
 - **per un lavoro fermo da più di un mese** la proposta chiede prima se interessa ancora, e non propone come riprenderlo
@@ -118,6 +119,7 @@ for i in $(seq 12); do loom-deck-headless status <sessionId> --wait 300 --root <
 - **un preflight concluso non avvia il run**, a meno che l'umano lo abbia già approvato. La pubblicazione segue le regole di versionamento dell'umano, e richiede un via separato solo dove quelle regole lo riservano
 - **due lavori sugli stessi file** vengono consegnati uno dopo l'altro
 - **una decisione su un oggetto di questo progetto** viene eseguita qui: la risposta dell'umano è la direttiva per la skill `write-object`, e per la skill che scrive e chiude le change request
-- **l'esito confermato di una Request** è la direttiva per aggiornarne la riga con la skill `write-object`, nel progetto che la contiene: `discarded` con il motivo, oppure `taken` con il link, appena esiste l'oggetto o la task che ne deriva
+- **l'esito confermato di una Request aperta** è la direttiva per scrivere gli oggetti che la stessa sezione indica e per aggiornarne la riga, con la skill `write-object` e nel progetto che la contiene: `taken` con il link, appena l'oggetto esiste, oppure `discarded` con il motivo
+- **la risposta a una Request con `has a proposal`** viene consegnata alla conversazione di triage, il cui id è nella sezione `## RQ<n>`: è la conversazione che scrive gli oggetti e aggiorna la riga. Un sì senza correzioni è il solo messaggio `Approvo la proposta.`
 - **un lavoro da mettere in roadmap**: mostra prima i fattori contro, cioè i passi già aperti, quelli sulla stessa area e le domande senza risposta
 - **alla fine di un turno** scrivi all'umano una riga con l'esito. Riporta una domanda solo se richiede lui, con la tua raccomandazione, e indica la chat da riprendere se serve ragionare

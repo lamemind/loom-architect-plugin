@@ -59,9 +59,9 @@ awk 'FNR == 1 || /^#/ { table = 0 } /^\| *Id *\| *Requirement *\|/ { table = 1 }
 
 ## L'ADR di una modifica
 
-**Chi cambia il testo di un oggetto già scritto scrive anche l'ADR che ne contiene il perché, nello stesso commit.** L'ADR è dovuto anche per una decision che vincola più progetti. Non è dovuto per una Request depositata, per uno stato aggiornato, per una cella Task compilata, per una correzione di forma, per un link o per un file spostato.
+**Chi cambia il testo di un oggetto già scritto scrive anche l'ADR che ne contiene il perché, nello stesso commit.** L'ADR è dovuto anche per una decision che vincola più progetti. Non è dovuto per una Request depositata, per un requirement nuovo che nasce da una Request confermata, per uno stato aggiornato, per una cella Task compilata, per una correzione di forma, per un link o per un file spostato.
 
-Un requirement modificato o aggiunto cita l'ADR nella colonna Fonte, e l'ADR lo elenca nelle Conseguenze.
+Un requirement modificato o aggiunto cita l'ADR nella colonna Fonte, e l'ADR lo elenca nelle Conseguenze. Un requirement nuovo che nasce da una Request confermata cita la Request al posto dell'ADR, perché non contiene una scelta fra alternative.
 
 ## I legami
 
