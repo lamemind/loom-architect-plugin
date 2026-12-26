@@ -80,6 +80,7 @@ class Conversation:
 
     def __init__(self, project_root: Path, title: str, setting: ModelSetting, permission_options: Sequence[str]):
         self.session_id = str(uuid.uuid4())
+        self.setting = setting
         self.spent_tokens = 0
         self.project_root = project_root
         self.is_started = False

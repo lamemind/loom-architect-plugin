@@ -88,6 +88,7 @@ import json
 import os
 import signal
 import sys
+from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
@@ -98,8 +99,8 @@ sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))  # -I leaves out the folder of 
 
 from activity_models import activity_setting, resumed_setting  # noqa: E402
 from change_request import (  # noqa: E402
-    ARCHIVE_OUTCOME, REQUESTS_FOLDER, InvalidRequest, Proposal, RequestChanged, RequestFile, applied_text,
-    human_closed_text, proposal_outcome, proposal_summary, proposed_text, read_fields,
+    ARCHIVE_OUTCOME, REQUESTS_FOLDER, InvalidRequest, RequestChanged, RequestFile, applied_text,
+    SolutionProposal, human_closed_text, proposal_outcome, proposal_summary, read_fields,
 )
 from conversation import ConversationError  # noqa: E402
 from delegation import (  # noqa: E402
@@ -111,11 +112,13 @@ from job_queue import (  # noqa: E402
 )
 from theme_and_moment import known_open_steps, known_themes, open_steps_of_roadmaps, timing_refusal  # noqa: E402
 from triage_conversation import (  # noqa: E402
-    TriageConversation, answer_conversation, output_schemas, timing_schemas,
+    TriageConversation, WorkRequestConversation, answer_conversation, output_schemas, solution_schemas, timing_schemas,
 )
+from work_request import WorkRequest, named_request_id  # noqa: E402
 
 CONTRACT_PATH = PLUGIN_ROOT / "triage" / "contract.md"
 RESERVED_ACTIONS_HEADER = ["Id", "Azione o caso"]
+WORK_REQUEST_OUTCOMES_HEADER = ["Esito di una Request", "Quando", "Che cosa scrivi dopo la conferma"]
 TRIAGE_LANE = "triage"
 TRIAGE_ACTIVITY = "triage"
 TIMEOUT_SECONDS = 1800
@@ -161,12 +164,8 @@ def busy_requests(shuttle_home: Path, job_command: str = "run") -> set[tuple[str
     return {found_key for job in unfinished_jobs(shuttle_home) if (found_key := triaged_request(job, job_command))}
 
 
-def is_blocking(request_file: RequestFile) -> bool:
-    return read_fields(request_file.original_text).get("blocking", "no") not in ("no", "")
-
-
 def request_key(request_file: RequestFile) -> tuple[str, str]:
-    return str(request_file.project_root), request_file.relative_path
+    return str(request_file.project_root), request_file.request_address
 
 
 def unavailable_reason(request_file: RequestFile, busy_keys: set[tuple[str, str]]) -> str:
@@ -285,7 +284,7 @@ def chosen_requests(arguments: argparse.Namespace) -> list[tuple[str, RequestFil
         request_files = (every_open_request(arguments.project_id, project_root, busy_keys, {}) if arguments.every_open
                          else named_requests(project_root, arguments.requests, busy_keys))
         found_requests = [(arguments.project_id, request_file) for request_file in request_files]
-    return sorted(found_requests, key=lambda found_request: not is_blocking(found_request[1]))
+    return sorted(found_requests, key=lambda found_request: not found_request[1].is_blocking)
 
 
 def triage_job(project_id: str, request_file: RequestFile, arguments: argparse.Namespace) -> dict:
@@ -299,7 +298,7 @@ def triage_job(project_id: str, request_file: RequestFile, arguments: argparse.N
             "--projects", str(arguments.projects), "--shared", str(arguments.shared),
             *(["--user-file", str(arguments.user_file)] if arguments.user_file else []),
             *(["--project-settings", arguments.project_settings] if arguments.project_settings else []),
-            request_file.relative_path,
+            request_file.request_address,
         ],
         "label": f"triage · {project_id}/{request_file.request_slug}",
     }
@@ -311,7 +310,7 @@ def enqueue_triages(arguments: argparse.Namespace) -> int:
     found_requests = chosen_requests(arguments)
     time_stamp = utc_stamp()
     for job_number, (project_id, request_file) in enumerate(found_requests, 1):
-        print(f"  {'blocking' if is_blocking(request_file) else 'open':8}  {project_id}/{request_file.file_path.name}")
+        print(f"  {'blocking' if request_file.is_blocking else 'open':8}  {project_id}/{Path(request_file.request_address).name}")
         if not arguments.dry_run:
             job_name = f"{time_stamp}-{job_number:03d}-triage-{slug_of(project_id, request_file)}"
             write_job(arguments.shuttle_home / "queue", job_name, triage_job(project_id, request_file, arguments))
@@ -333,16 +332,25 @@ def timing_lines(projects: dict[str, str]) -> str:
             f"- roadmap del registro, con i passi aperti di ciascuna:\n{step_lines or NO_ROADMAP_LINE}")
 
 
+def examined_text(request_file: RequestFile) -> str:
+    """The part of the first message about the object to examine: a Request is one row of its file."""
+    if isinstance(request_file, WorkRequest):
+        return f"<request>\n{request_file.request_row}\n</request>\n"
+    return f"<change-request>\n{request_file.original_text.strip()}\n</change-request>\n"
+
+
 def first_message(
     contract_text: str, case_types_section: str, request_file: RequestFile, projects: dict[str, str],
     arguments: argparse.Namespace
 ) -> str:
+    is_work_request = isinstance(request_file, WorkRequest)
+    opening_text = ("# La Request" if is_work_request else f"{case_types_section}\n\n---\n\n# La change request")
     project_lines = "".join(f"  - `{project_id}`: `{project_root}`\n" for project_id, project_root in projects.items()
                             if project_id != arguments.project_id)
     return (
-        f"{contract_text.strip()}\n\n---\n\n{case_types_section}\n\n---\n\n# La change request\n\n"
+        f"{contract_text.strip()}\n\n---\n\n{opening_text}\n\n"
         f"- progetto: `{arguments.project_id}`, nella cartella corrente\n"
-        f"- file: `{request_file.relative_path}`\n"
+        f"- file: `{request_file.request_address}`\n"
         f"- cartella `architecture/` degli oggetti comuni a più progetti: `{arguments.shared}`\n"
         f"- regole e formati degli oggetti di `architecture/`: `{PLUGIN_ROOT}/skills/write-object/SKILL.md`, e un file "
         f"per ogni tipo in `{PLUGIN_ROOT}/formats/`\n"
@@ -351,25 +359,30 @@ def first_message(
         f"- permessi della prima fase: passano i comandi che leggono i file, e i comandi di git che leggono la storia "
         f"del progetto corrente. Vengono negati i comandi di git su un altro progetto, come `git -C`, i cicli della "
         f"shell e ogni redirezione verso un file\n\n"
-        f"<change-request>\n{request_file.original_text.strip()}\n</change-request>\n"
+        f"{examined_text(request_file)}"
     )
 
 
-def allowing_row(proposal: Proposal, request_file: RequestFile, arguments: argparse.Namespace) -> str:
+def allowing_row(proposal: SolutionProposal, request_file: RequestFile, arguments: argparse.Namespace) -> str:
     """The row of the delegation that lets the triage apply the proposal; empty, with the reason printed, otherwise."""
+    if isinstance(request_file, WorkRequest):
+        print("not delegated: a Request always waits for the human")
+        return ""
     try:
         delegation = load_delegation(arguments.delegation, set(load_projects(arguments.projects)))
     except InvalidDelegation as error:
         print(f"not delegated: {error}")
         return ""
     row = delegation.prevailing_row(arguments.project_id)
-    reason = refusal_reason(row, proposal.outcome, proposal.reserved_actions, is_blocking(request_file))
+    reason = refusal_reason(row, proposal.outcome, proposal.reserved_actions, request_file.is_blocking)
     if reason:
         print(f"not delegated: {reason}")
     return "" if reason else str(row)
 
 
-def confirm_timing(conversation: TriageConversation, proposal: Proposal, projects: dict[str, str]) -> Proposal:
+def confirm_timing(
+    conversation: TriageConversation, proposal: SolutionProposal, projects: dict[str, str]
+) -> SolutionProposal:
     """The proposal with a theme and a moment that the files confirm, also when they changed during the examination."""
     for remaining_corrections in range(MAX_CORRECTIONS, -1, -1):
         refusal_text = timing_refusal(proposal.timing, projects)
@@ -382,21 +395,22 @@ def confirm_timing(conversation: TriageConversation, proposal: Proposal, project
 
 
 def settle_request(
-    request_file: RequestFile, conversation: TriageConversation, proposal: Proposal, delegation_row: str,
+    request_file: RequestFile, conversation: TriageConversation, proposal: SolutionProposal, delegation_row: str,
     delegation_name: str
 ) -> str:
     """Writes the proposal in the file, or closes the request when the delegation allows to archive it; returns the
     outcome."""
-    original_text, session_id = request_file.original_text, conversation.session_id
-    commit_message = f"change request: {request_file.request_slug}, triage"
+    session_id = conversation.session_id
+    commit_message = f"{request_file.commit_subject}, triage"
     failure_reason = ""
     if delegation_row and not proposal.needs_conversation:
-        new_text = applied_text(original_text, proposal, session_id, delegation_row, delegation_name)
+        new_text = applied_text(request_file.original_text, proposal, session_id, delegation_row, delegation_name)
         failure_reason = request_file.commit_text(new_text, f"{commit_message} applied")
         if not failure_reason:
             return "applied"
     for remaining_corrections in range(MAX_CORRECTIONS, -1, -1):
-        new_text = proposed_text(original_text, proposal, session_id, failure_reason)
+        request_file.refresh()
+        new_text = request_file.proposed_text(proposal, session_id, failure_reason)
         refusal_text = request_file.commit_text(new_text, f"{commit_message} proposed")
         if not refusal_text:
             return "proposed"
@@ -440,27 +454,47 @@ def enqueue_execution(
     return True
 
 
+def request_at(project_root: Path, request_path: str) -> RequestFile:
+    """The Request or the change request at a path from the root of the project."""
+    request_id = named_request_id(request_path)
+    return WorkRequest(project_root, request_id) if request_id else RequestFile(project_root, request_path)
+
+
+def open_conversation(
+    request_file: RequestFile, contract_text: str, case_types: Sequence[str], projects: dict[str, str],
+    arguments: argparse.Namespace
+) -> TriageConversation:
+    """The conversation, not started yet, with the outcomes that the contract admits for the object to examine."""
+    contract_lines = contract_text.splitlines()
+    if isinstance(request_file, WorkRequest):
+        conversation_class = WorkRequestConversation
+        judgment_schemas = solution_schemas([
+            outcome for outcome, *_ in read_table(contract_lines, WORK_REQUEST_OUTCOMES_HEADER)])
+    else:
+        conversation_class = TriageConversation
+        reserved_actions = [action_id for action_id, _ in read_table(contract_lines, RESERVED_ACTIONS_HEADER)]
+        judgment_schemas = output_schemas(case_types, KNOWN_OUTCOMES, reserved_actions)
+    return conversation_class(
+        request_file.project_root, arguments.shared, [*(Path(root).resolve() for root in projects.values()), PLUGIN_ROOT],
+        arguments.delegation, f"triage · {request_file.request_slug}", judgment_schemas,
+        timing_schemas(known_themes(projects), known_open_steps(projects)),
+        activity_setting(TRIAGE_ACTIVITY, arguments.user_file))
+
+
 def run_triage(arguments: argparse.Namespace) -> int:
     run_folder = os.environ.get("LOOM_SHUTTLE_RUN_DIR")
     if not run_folder:
         raise WrongUsage("run is a job of the shuttle: write it with enqueue")
     case_types, case_types_section = load_case_types(arguments.delegation)
     contract_text = CONTRACT_PATH.read_text(encoding="utf-8")
-    reserved_actions = [action_id for action_id, _ in read_table(contract_text.splitlines(), RESERVED_ACTIONS_HEADER)]
-    request_file = RequestFile(Path.cwd(), arguments.request)
+    request_file = request_at(Path.cwd(), arguments.request)
     reason = request_file.unavailable_reason()
     if reason:
         print(f"skipped  {arguments.request}: {reason}")
         return 0
     projects = load_projects(arguments.projects)
-    setting = activity_setting(TRIAGE_ACTIVITY, arguments.user_file)
-    readable_roots = [*(Path(root).resolve() for root in projects.values()), PLUGIN_ROOT]
-    conversation = TriageConversation(
-        request_file.project_root, arguments.shared, readable_roots,
-        arguments.delegation, f"triage · {request_file.request_slug}",
-        output_schemas(case_types, KNOWN_OUTCOMES, reserved_actions),
-        timing_schemas(known_themes(projects), known_open_steps(projects)), setting)
-    print(f"conversation {conversation.session_id}  {setting.model} {setting.effort}")
+    conversation = open_conversation(request_file, contract_text, case_types, projects, arguments)
+    print(f"conversation {conversation.session_id}  {conversation.setting.model} {conversation.setting.effort}")
     try:
         conversation.examine(first_message(contract_text, case_types_section, request_file, projects, arguments))
         proposal = confirm_timing(conversation, conversation.propose(), projects)

@@ -38,16 +38,22 @@ class RequestChanged(Exception):
 
 
 @dataclass(frozen=True)
-class Proposal:
-    case_type: str
+class SolutionProposal:
+    """What the human reads and confirms, on a change request and on a Request."""
     outcome: str
     confidence: Decimal
     summary: str
     solution: str
     new_texts: str
+    timing: DecisionTiming
+
+
+@dataclass(frozen=True)
+class Proposal(SolutionProposal):
+    """The proposal on a change request, with what the delegation needs."""
+    case_type: str
     reserved_actions: tuple[str, ...]
     has_other_facts: bool
-    timing: DecisionTiming
 
     @property
     def needs_conversation(self) -> bool:
@@ -82,18 +88,26 @@ def write_fields(request_text: str, new_fields: dict[str, str]) -> str:
     return "\n".join(["---", *written_lines, "---", body_text])
 
 
-def section_text(field_text: str) -> str:
-    """A text that cannot end its section: a heading becomes bold, and a code block left open is closed."""
-    written_lines = []
+def open_fences(text_lines: list[str]) -> list[str]:
+    """The fence of the code block that is open after each line; empty outside a block."""
+    found_fences = []
     open_fence = ""
-    for line in field_text.strip().split("\n"):
+    for line in text_lines:
         fence_match = CODE_FENCE.match(line)
         if fence_match and not open_fence:
             open_fence = fence_match[1]
         elif fence_match and fence_match[1].startswith(open_fence) and not fence_match[2].strip():
             open_fence = ""  # a block in a longer fence can hold a text with its own blocks
-        written_lines.append(line if open_fence else HEADING_LINE.sub(r"**\1**", line))
-    return "\n".join(written_lines + ([open_fence] if open_fence else [])) or EMPTY_VALUE
+        found_fences.append(open_fence)
+    return found_fences
+
+
+def section_text(field_text: str) -> str:
+    """A text that cannot end its section: a heading becomes bold, and a code block left open is closed."""
+    text_lines = field_text.strip().split("\n")
+    line_fences = open_fences(text_lines)
+    written_lines = [line if fence else HEADING_LINE.sub(r"**\1**", line) for line, fence in zip(text_lines, line_fences)]
+    return "\n".join(written_lines + list(filter(None, line_fences[-1:]))) or EMPTY_VALUE
 
 
 def proposal_section(proposal: Proposal, failure_reason: str = "") -> str:
@@ -181,11 +195,15 @@ def proposal_summary(request_text: str) -> str:
 class RequestFile:
     """A change request in the working tree of its project, as the triage has read it."""
 
+    changing_part = "file"  # what must change before the triage examines the request again
+
     def __init__(self, project_root: Path, relative_path: str):
         self.project_root = project_root
         self.relative_path = relative_path
         self.file_path = project_root / relative_path
         self.request_slug = re.sub(r"^\d{4}-\d{2}-\d{2}-", "", self.file_path.stem)
+        self.request_address = relative_path  # how the commands and the jobs name the request
+        self.commit_subject = f"change request: {self.request_slug}"
         self.original_text = self.read_text()
 
     def read_text(self) -> str:
@@ -210,16 +228,34 @@ class RequestFile:
     def fields(self) -> dict[str, str]:
         return read_fields(self.original_text)
 
+    @property
+    def status(self) -> str | None:
+        return self.fields.get("status")
+
+    @property
+    def is_blocking(self) -> bool:
+        return self.fields.get("blocking", "no") not in ("no", "")
+
+    @property
+    def triage_session(self) -> str:
+        """The id of the conversation that wrote the proposal; empty when nothing names it."""
+        return self.fields.get("triage-session", "")
+
     def unavailable_reason(self, expected_status: str = "open") -> str:
         """Why the file cannot be worked on in its expected status, `open` for a triage; empty when it can."""
         if not self.original_text:
             return "the file does not exist"
-        status = self.fields.get("status")
-        if status != expected_status:
-            return f"status {status}"
+        if self.status != expected_status:
+            return f"status {self.status}"
         if self.original_text != self.committed_text():
             return "its text is not committed yet"
         return ""
+
+    def refresh(self) -> None:
+        """Before a proposal is written: any change of the file concerns this request, and commit_text finds it."""
+
+    def proposed_text(self, proposal: Proposal, session_id: str, failure_reason: str = "") -> str:
+        return proposed_text(self.original_text, proposal, session_id, failure_reason)
 
     def commit_text(self, new_text: str, commit_message: str) -> str:
         """Replaces the file and commits it alone. Returns what a hook said when it refused the commit, else ''.

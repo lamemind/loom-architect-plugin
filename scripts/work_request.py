@@ -1,0 +1,197 @@
+"""A Request, i.e. a row of architecture/architecture-work-requests.md: the proposal of the triage and the answer.
+
+The file holds every Request of the project, and other sessions add rows to it at any time. A command therefore reads
+and changes one row and its section `## RQ<n>`, and leaves the rest of the file as it finds it. The format is the one of
+formats/request-for-architecture-work.md.
+"""
+
+import re
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from change_request import (
+    LOCK_ATTEMPTS, InvalidRequest, RequestChanged, RequestFile, SolutionProposal, open_fences, section_text,
+)
+
+WORK_REQUESTS_PATH = "architecture/architecture-work-requests.md"
+REQUEST_ADDRESS = re.compile(rf"^(?:(?:architecture/)?{re.escape(Path(WORK_REQUESTS_PATH).name)}#)?(RQ[1-9]\d*)$")
+ROW_START = re.compile(r"^\|\s*(RQ[1-9]\d*)\s*\|")
+CELL_BORDER = re.compile(r"(?<!\\)\|")
+COLUMN_COUNT = 5  # Id, Data, Request, Stato, Esito
+OUTCOME_LABEL = re.compile(r"^\*\*Esito\*\*: `([a-z-]+)`", re.MULTILINE)
+SESSION_LABEL = re.compile(r"^\*\*Conversazione\*\*: `([^`]+)`", re.MULTILINE)
+
+
+@dataclass(frozen=True)
+class RequestRow:
+    """A row with the spaces of its cells, so that a changed cell leaves the others identical."""
+    raw_cells: tuple[str, ...]
+
+    @property
+    def request_words(self) -> str:
+        return self.raw_cells[2].strip()
+
+    @property
+    def status(self) -> str:
+        return self.raw_cells[3].strip()
+
+    def changed_line(self, status: str, outcome_text: str) -> str:
+        outcome_cell = f" {outcome_text} " if outcome_text else " "
+        return f"|{'|'.join([*self.raw_cells[:3], f' {status} ', outcome_cell])}|"
+
+
+# <editor-fold desc="The text">
+def table_lines(file_text: str) -> list[str]:
+    """The lines before the first section: the texts of a proposal can hold other tables."""
+    file_lines = [line.removesuffix("\r") for line in file_text.split("\n")]
+    return file_lines[:next((index for index, line in enumerate(file_lines) if line.startswith("## ")), None)]
+
+
+def request_ids(file_text: str) -> list[str]:
+    return list(dict.fromkeys(row_match[1] for line in table_lines(file_text) if (row_match := ROW_START.match(line))))
+
+
+def row_line(file_text: str, request_id: str) -> str:
+    """The line of the Request; empty when the table has none."""
+    found_lines = [line for line in table_lines(file_text)
+                   if (row_match := ROW_START.match(line)) and row_match[1] == request_id]
+    if len(found_lines) > 1:
+        raise InvalidRequest(f"{len(found_lines)} rows have the id {request_id}")
+    return found_lines[0] if found_lines else ""
+
+
+def parse_row(line: str) -> RequestRow:
+    before_text, *raw_cells, after_text = CELL_BORDER.split(line.strip())
+    if before_text or after_text or len(raw_cells) != COLUMN_COUNT:
+        raise InvalidRequest(f"the row has not {COLUMN_COUNT} cells: {line.strip()[:80]}")
+    return RequestRow(tuple(raw_cells))
+
+
+def section_bounds(file_text: str, request_id: str) -> tuple[int, int] | None:
+    """The first line of the section of the Request, and the one after its last."""
+    file_lines = file_text.split("\n")
+    heading_indexes = [index for index, (line, fence) in enumerate(zip(file_lines, open_fences(file_lines)))
+                       if line.startswith("## ") and not fence]
+    for index, next_index in zip(heading_indexes, [*heading_indexes[1:], len(file_lines)]):
+        if file_lines[index].strip() == f"## {request_id}":
+            return index, next_index
+    return None
+
+
+def request_section(file_text: str, request_id: str) -> str:
+    """The section with the proposal; empty when the Request has none."""
+    found_bounds = section_bounds(file_text, request_id)
+    return "\n".join(file_text.split("\n")[slice(*found_bounds)]).strip() if found_bounds else ""
+
+
+def without_section(file_text: str, request_id: str) -> str:
+    found_bounds = section_bounds(file_text, request_id)
+    if not found_bounds:
+        return file_text
+    file_lines = file_text.split("\n")
+    kept_text = "\n".join(file_lines[:found_bounds[0]] + file_lines[found_bounds[1]:])
+    return f"{kept_text.rstrip()}\n"
+
+
+def with_status(file_text: str, request_id: str, status: str, outcome_text: str = "") -> str:
+    """The file with the status and the outcome of one row changed."""
+    old_line = row_line(file_text, request_id)
+    # the table comes before every section, so the first line with this text is the row
+    return re.sub(rf"^{re.escape(old_line)}(?=\r?$)", lambda _: parse_row(old_line).changed_line(status, outcome_text),
+                  file_text, count=1, flags=re.MULTILINE)
+
+
+def proposal_section(request_id: str, proposal: SolutionProposal, session_id: str) -> str:
+    paragraphs = [
+        f"## {request_id}",
+        f"**Esito**: `{proposal.outcome}`",
+        f"**Tema**: `{proposal.timing.theme}`",
+        f"**Momento**: `{proposal.timing.moment_text}`",
+        f"**Confidenza**: {proposal.confidence:f}",
+        f"**Conversazione**: `{session_id}`",
+        f"**Sintesi**: {section_text(proposal.summary)}",
+        f"**Soluzione**:\n\n{section_text(proposal.solution)}",
+    ]
+    if proposal.new_texts.strip():
+        paragraphs.append(f"**Testi da scrivere**:\n\n{section_text(proposal.new_texts)}")
+    return "\n\n".join(paragraphs)
+# </editor-fold>
+
+
+class WorkRequest(RequestFile):
+    """A Request in the working tree of its project, as the triage has read it."""
+
+    changing_part = "row"
+
+    def __init__(self, project_root: Path, request_id: str):
+        super().__init__(project_root, WORK_REQUESTS_PATH)
+        self.request_id = request_id
+        self.request_slug = request_id
+        self.request_address = f"{WORK_REQUESTS_PATH}#{request_id}"
+        self.commit_subject = f"request: {request_id}"
+
+    @property
+    def request_row(self) -> str:
+        return row_line(self.original_text, self.request_id)
+
+    @property
+    def status(self) -> str:
+        return parse_row(self.request_row).status if self.request_row else ""
+
+    @property
+    def is_blocking(self) -> bool:
+        return False
+
+    @property
+    def triage_session(self) -> str:
+        return self.proposal_label(SESSION_LABEL)
+
+    @property
+    def proposed_outcome(self) -> str:
+        return self.proposal_label(OUTCOME_LABEL)
+
+    def proposal_label(self, label_pattern: re.Pattern) -> str:
+        label_match = label_pattern.search(request_section(self.original_text, self.request_id))
+        return label_match[1] if label_match else ""
+
+    def own_text(self, file_text: str) -> tuple[str, str]:
+        """What belongs to this Request alone."""
+        return row_line(file_text, self.request_id), request_section(file_text, self.request_id)
+
+    def unavailable_reason(self, expected_status: str = "open") -> str:
+        if not self.original_text:
+            return "the file does not exist"
+        if not self.request_row:
+            return f"the file has no row {self.request_id}"
+        if self.status != expected_status:
+            return f"status {self.status}"
+        if self.own_text(self.original_text) != self.own_text(self.committed_text()):
+            return "its row is not committed yet"
+        return ""
+
+    def refresh(self) -> None:
+        """Takes in the other rows that changed since the Request was read.
+
+        A commit holds the whole file, so it waits for a session that has written its own row and not committed it yet.
+        """
+        for _ in range(LOCK_ATTEMPTS):
+            current_text = self.read_text()
+            if self.own_text(current_text) != self.own_text(self.original_text):
+                raise RequestChanged(self.request_address)
+            if current_text == self.committed_text():
+                self.original_text = current_text
+                return
+            time.sleep(1)
+        raise InvalidRequest(f"{self.relative_path} has a change of another session that is not committed")
+
+    def proposed_text(self, proposal: SolutionProposal, session_id: str, failure_reason: str = "") -> str:
+        """The file with the proposal that waits for the human; nothing is applied without them, so nothing can fail."""
+        with_row = with_status(without_section(self.original_text, self.request_id), self.request_id, "proposed")
+        return f"{with_row.rstrip()}\n\n{proposal_section(self.request_id, proposal, session_id)}\n"
+
+
+def named_request_id(request_path: str) -> str:
+    """The id in the address of a Request, or in its id alone; empty for any other path."""
+    address_match = REQUEST_ADDRESS.match(request_path)
+    return address_match[1] if address_match else ""

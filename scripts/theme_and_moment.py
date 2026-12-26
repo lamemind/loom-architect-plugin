@@ -23,8 +23,12 @@ class DecisionTiming:
     moment: str
     open_steps: tuple[str, ...]
 
+    @property
+    def moment_text(self) -> str:
+        return f"{self.moment} {', '.join(self.open_steps)}".rstrip()
+
     def front_matter_fields(self) -> dict[str, str]:
-        return {THEME_FIELD: self.theme, MOMENT_FIELD: f"{self.moment} {', '.join(self.open_steps)}".rstrip()}
+        return {THEME_FIELD: self.theme, MOMENT_FIELD: self.moment_text}
 
 
 def known_themes(projects: dict[str, str]) -> list[str]:
