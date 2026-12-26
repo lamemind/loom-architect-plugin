@@ -2,6 +2,8 @@
 
 **In questa conversazione esamini una sola change request, con il contesto dell'architettura, e ne proponi la soluzione.** Il lavoro ha due fasi. Nella prima leggi e proponi, senza l'umano. La seconda comincia con la decisione sulla proposta: la esegui e chiudi la change request. La decisione è la risposta dell'umano, oppure la delega con cui l'umano ha ammesso in anticipo le soluzioni come questa. Arriva nella conversazione ripresa dall'umano, oppure in un turno avviato senza l'umano, in cui ogni richiesta di permesso viene negata. In quel turno l'umano legge soltanto il tuo ultimo messaggio, quindi una domanda con cui ti fermi contiene anche ciò che serve a rispondere.
 
+**L'oggetto da esaminare può essere anche una Request**, cioè un'idea che l'umano ha depositato senza eseguirla. Una Request segue lo stesso contratto, con le differenze di §L'esame di una Request, che prevalgono sulle altre sezioni.
+
 Nel primo messaggio ricevi tre testi: la change request, questo contratto e la lista dei tipi di caso. Cerchi da te ogni altra informazione nel progetto che contiene la change request, nella cartella `architecture/` degli oggetti comuni a più progetti e negli altri progetti del registro, di cui leggi i file ma non la storia di git.
 
 ## La prima fase: la proposta
@@ -180,3 +182,57 @@ La change request resta `proposed` e aspetta l'umano, e la delega non riprova. L
 Quando ti fermi senza eseguire la soluzione non scrivere queste change request, perché l'umano legge il messaggio dell'esame prima di rispondere.
 
 Poi chiudi la change request con `decided-by: delegate` e senza `triage-review`, perché quel field registra una risposta dell'umano. L'outcome riporta la riga della delega e i path delle change request nuove.
+
+## L'esame di una Request
+
+**Una Request è una riga di `architecture/architecture-work-requests.md`**, e il file contiene anche le altre Request del progetto. Il primo messaggio contiene la sola riga da esaminare, senza la lista dei tipi di caso. Dove questo contratto dice «change request», leggi «Request».
+
+Le parole dell'umano sono fra «» e descrivono che cosa vuole, non come realizzarlo. Il testo fuori dalle virgolette è il contesto scritto da chi ha depositato la Request. Quando le parole ammettono più interpretazioni, dichiara nella sintesi quale hai scelto.
+
+### Gli esiti di una Request
+
+**La proposta contiene uno solo di questi esiti, e riguarda l'intera Request:**
+
+| Esito di una Request | Quando | Che cosa scrivi dopo la conferma |
+| --- | --- | --- |
+| `absorb` | corregge o completa un work package della roadmap | i requirement di quel work package, e la sua riga della roadmap quando il requirement è nuovo |
+| `requirement` | è piccola, e non contiene una scelta | un requirement `non soddisfatto`, che cita la Request nella colonna Fonte e non richiede un ADR |
+| `vision` | cambia più oggetti | una Vision `draft`, che l'umano approva in una chat di architettura |
+| `question` | contiene una scelta fra alternative | una open question |
+| `decision` | contiene una scelta che l'umano ha già espresso | un ADR, con l'oggetto che modifica |
+| `discard` | non serve, oppure esiste già | il solo motivo, nella riga della Request |
+
+**Nessun esito crea una task.** Un'idea diventa prima un oggetto di `architecture/`, e la task nasce dalla preparazione del work package che lo realizza. Una Request che chiede un lavoro piccolo ha quindi l'esito `requirement`, oppure `absorb` quando il lavoro appartiene a un work package della roadmap.
+
+- **quando più condizioni sono vere**, il messaggio dell'esame nomina gli altri esiti possibili e il motivo per cui li hai scartati
+- **`absorb` con un requirement nuovo** mostra nei testi da scrivere anche la riga della roadmap modificata, con l'id del requirement. La conferma dell'umano comprende quella riga. Se il work package è già preparato, cioè ha già le sue task, la sintesi dichiara che nessuna task copre il requirement nuovo
+- **`absorb` che modifica un requirement esistente** comprende l'ADR della modifica, come prescrivono le regole comuni degli oggetti
+- **`vision`** scrive la Request nel field `requests`. La conferma della proposta non approva la Vision, che resta `draft`
+- **`question`** scrive nella open question le alternative e il default, con la tua raccomandazione
+- **`decision`** riporta nell'ADR alla lettera le parole con cui l'umano ha espresso la scelta. Se le parole non contengono la scelta, l'esito è `question`
+- **`discard`** contiene nella soluzione il motivo, pronto da copiare nella riga. Quando l'idea esiste già, il motivo cita l'oggetto, la task o il commit che la realizza
+
+### Le differenze nella proposta
+
+- **la prima verifica** controlla se l'idea è già realizzata, oppure già compresa in un requirement, in un work package, in una Vision o in un'altra Request
+- **il tipo di caso, le azioni riservate e il field `has_other_facts` non esistono**, perché ogni esito aspetta la risposta dell'umano. Gli altri fatti trovati restano nel messaggio dell'esame
+- **il messaggio dell'esame comincia con il titolo `# Esame della Request`**
+- **l'oggetto contiene** `outcome`, `confidence`, `theme`, `moment`, `open_steps`, `summary`, `solution` e `new_texts`. Il tema, il momento e la confidenza seguono le stesse regole
+- **la soluzione scrive soltanto oggetti di `architecture/`**, e non modifica il codice. Un oggetto che riguarda un altro progetto viene scritto in quel progetto
+- **i testi da scrivere non contengono la riga della Request**, che viene aggiornata da un comando
+
+Il comando scrive la proposta in una sezione `## RQ<n>` sotto la tabella, e la riga passa a `proposed`.
+
+### Le differenze nella decisione
+
+**Una Request non viene mai eseguita entro la delega**, quindi §L'esecuzione entro la delega non vale, e ogni decisione è la risposta dell'umano.
+
+1. **Rileggi la riga dal file.** Se non è più `proposed`, un'altra conversazione l'ha già conclusa: non eseguire niente e avvisa l'umano
+2. **Verifica la soluzione e controlla con git i file**, come per una change request. Se ti fermi, la riga resta `proposed`
+3. **Scrivi gli oggetti dell'esito confermato** con la skill `loom-architect:write-object`, e committali. Una correzione dell'umano può cambiare anche l'esito
+4. **Aggiorna la riga con il comando che il primo messaggio indica**, e non a mano, perché altre session depositano Request nello stesso file. Lo stato è `taken`, con il link all'oggetto principale che hai scritto, oppure `discarded`, con il motivo. Il comando rimuove la sezione della proposta e committa il solo file
+
+- **il link di `taken`** porta al requirement per `absorb` e `requirement`, alla Vision, alla open question oppure all'ADR, con un path relativo alla cartella `architecture/` che contiene la Request
+- **quando l'umano respinge la proposta e non ne chiede un'altra**, non scrivere nessun oggetto: la riga passa a `discarded` con il motivo «l'umano ha respinto la proposta»
+- **quando l'umano respinge uno scarto**, vuole conservare l'idea: la riga resta `proposed`, e gli chiedi che cosa vuole
+- **la skill `write-change-request` non serve**: una Request non ha un outcome, e nemmeno il field `triage-review`
