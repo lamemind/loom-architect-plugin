@@ -20,10 +20,10 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **i formati**, `formats/<type>.md`, un file per ogni tipo abilitato, tranne la change request
 - **lo script `scripts/framework.py`**, che stampa l'elenco dei tipi abilitati, la scheda e il formato di un solo tipo, oppure l'indice iniettato
 - **la skill `architecture`**, il comando con cui l'umano dichiara che una chat è di architettura
-- **la skill `state-analysis`**, che l'umano invoca in ogni momento dal progetto con gli oggetti comuni: legge le task, la roadmap, le change request, le open question, le Request aperte, i draft e ciò che è previsto in `architecture/` e non ha ancora una task, per i progetti del registro, e propone al massimo sette cose da fare. Conserva il journal e la soglia di attenzione in `.state-analysis/`, fuori da git
+- **la skill `state-analysis`**, che l'umano invoca in ogni momento dal progetto con gli oggetti comuni: legge le task, la roadmap, le change request, le open question, le Request aperte e quelle con una proposta che aspetta l'umano, i draft e ciò che è previsto in `architecture/` e non ha ancora una task, per i progetti del registro, e propone al massimo sette cose da fare. Conserva il journal e la soglia di attenzione in `.state-analysis/`, fuori da git
 - **l'hook `hooks/inject-index.sh`**, che inietta l'indice di `architecture/` all'avvio di ogni session
-- **il contratto del triage**, `triage/contract.md`, che la conversazione di triage di una change request riceve nel primo messaggio: come esamina la change request, gli esiti ammessi, le azioni riservate all'umano, il tema e il momento, i due output della proposta, e come esegue la risposta dell'umano oppure la proposta che la delega comprende
-- **lo script `scripts/triage.py`**, che accoda il triage delle change request indicate o di tutte quelle aperte di un progetto, avvia una conversazione per ciascuna e ne scrive la proposta nella change request, poi fa eseguire alla conversazione le soluzioni che la delega comprende, le inoltra la risposta dell'umano oppure chiude la change request senza la conversazione
+- **il contratto del triage**, `triage/contract.md`, che la conversazione di triage riceve nel primo messaggio: come esamina una change request oppure una Request, gli esiti ammessi per ciascuna, le azioni riservate all'umano, il tema e il momento, i due output della proposta, e come esegue la risposta dell'umano oppure la proposta che la delega comprende
+- **lo script `scripts/triage.py`**, che accoda il triage delle change request indicate o di tutte quelle aperte di un progetto, avvia una conversazione per ciascuna e ne scrive la proposta nella change request, poi fa eseguire alla conversazione le soluzioni che la delega comprende, le inoltra la risposta dell'umano oppure chiude la change request senza la conversazione. Lo script esamina allo stesso modo anche le Request (§Il triage delle Request)
 - **i testi della preparazione**, in `preparation/`: il contratto della conversazione che divide in task un work package confermato, le istruzioni della conversazione che giudica le domande, e la nota che riceve ogni preflight
 - **lo script `scripts/prepare.py`**, che accoda ed esegue la preparazione di un work package
 - **lo script `scripts/check-delegation.py`**, che confronta la soluzione di un triage con la delega dell'umano
@@ -110,7 +110,7 @@ Exit code di `run`: **0** il job ha lavorato, con qualunque esito · **1** guast
 ```bash
 loom-architect-plugin/scripts/triage.py enqueue --delegation <delegation-file> \
   --projects <registry.json> --shared <architecture-folder> --shuttle-home <shuttle-folder> \
-  [--user-file <choices.json>] [--project-settings <path>] [--dry-run] \
+  [--user-file <choices.json>] [--project-settings <path>] [--work-requests] [--dry-run] \
   (--project <id> (<change-request>... | --every-open) | --every-project)
 ```
 
@@ -122,11 +122,12 @@ Una change request può ricevere un triage quando il suo `status` vale `open`, q
 - **`--every-open`** comprende tutte le change request del progetto che possono ricevere un triage. Il comando stampa le change request aperte che esclude, con il motivo
 - **`--every-project`** comprende le change request di tutti i progetti del registro, ed è il comando da eseguire di continuo senza l'umano (§L'accodamento ricorrente)
 
-- **`--delegation`** è il file della delega, descritto nella sezione seguente
+- **`--delegation`** è il file della delega, descritto in §La delega del triage
 - **`--projects`** è il registro dei progetti, un file JSON con la chiave `projects`. Ogni triage può leggere i file di tutti i progetti del registro, ma non la loro storia di git
 - **`--shared`** è la cartella `architecture/` con gli oggetti comuni a più progetti
 - **`--user-file`** è il file con il modello e l'effort che l'utente ha scelto per ogni attività. Senza l'argomento, o senza il file, valgono i default dichiarati in `loom-activities.json`, cioè `claude-opus-5-6` a `medium`
 - **`--project-settings`** è il path, dalla root di ogni progetto, del file JSON la cui chiave `permissionMode` contiene il permission mode delle conversazioni del progetto. Un'esecuzione entro la delega lavora con quel mode. Senza l'argomento, il file o la chiave vale `manual`, e lo stesso vale con `bypassPermissions`: con `manual` la conversazione non può scrivere, quindi si ferma e la change request aspetta l'umano
+- **`--work-requests`** aggiunge le Request a quelle che `--every-open` e `--every-project` comprendono. Senza l'opzione i due comandi accodano le sole change request
 - **`--shuttle-home`** è la cartella di stato dello shuttle. Senza l'argomento vale la variabile `LOOM_SHUTTLE_HOME`
 
 **Ogni job contiene il path assoluto dello script che lo ha accodato**, quindi i triage usano il contratto della stessa versione del plugin.
@@ -213,6 +214,42 @@ L'ultima riga dell'output di `run-answer` vale `closed` quando la conversazione 
 Exit code di `answer`: **0** job scritto · **2** argomenti non validi, oppure una change request che non è `proposed`, che non ha una conversazione o che ha già una risposta in coda o in corso. Exit code di `run-answer`: come `run`. Exit code di `close`: **0** change request chiusa · **1** un guasto, oppure un hook che ha rifiutato il commit, e il file è quello di prima · **2** argomenti non validi, oppure una change request che non può essere chiusa così.
 
 Exit code di `enqueue`: **0** job scritti o elencati · **2** argomenti, registro o delega non validi. Exit code di `run`: **0** il job ha lavorato, con qualunque esito · **1** un guasto della conversazione o di git · **2** argomenti non validi · **143** job interrotto.
+
+## Il triage delle Request
+
+**Una Request è un'idea che l'umano ha depositato senza eseguirla**, cioè una riga di `architecture/architecture-work-requests.md`. Gli stessi comandi la esaminano, ne propongono l'esito e ne registrano la risposta. Una Request viene indicata con `architecture/architecture-work-requests.md#RQ<n>`, e `enqueue`, `answer` e `close` accettano anche il solo `RQ<n>`.
+
+```bash
+loom-architect-plugin/scripts/triage.py enqueue <le opzioni di enqueue> --project <id> RQ3
+loom-architect-plugin/scripts/triage.py enqueue <le opzioni di enqueue> --project <id> --every-open --work-requests
+loom-architect-plugin/scripts/triage.py answer --project <id> --projects <registry.json> --shuttle-home <shuttle-folder> \
+  --decision approve|reject [--permission-mode <mode>] RQ3
+loom-architect-plugin/scripts/triage.py close --project <id> --projects <registry.json> --decision leave RQ3
+```
+
+**L'accodamento comprende le Request soltanto su richiesta**: una Request indicata per nome viene sempre accodata, mentre `--every-open` e `--every-project` richiedono l'opzione `--work-requests`. Una Request può ricevere un triage quando la sua riga vale `open` ed è committata, e quando non ne ha già uno in coda o in corso. Con `--every-project` una Request il cui ultimo triage è terminato senza una proposta viene accodata di nuovo soltanto quando cambiano le sue parole: le altre righe, lo Stato e la data del commit non contano. Una Request aperta che resta esclusa compare nell'output con il motivo:
+
+```text
+  left out  <project>/architecture-work-requests.md#RQ<n>: <motivo>
+```
+
+**L'esito proposto è uno fra `absorb`, `requirement`, `vision`, `question`, `decision` e `discard`, e nessuno crea una task.** Le condizioni di ogni esito, e ciò che la conversazione scrive dopo la conferma, sono nel contratto del triage. Il comando scrive l'esito, il tema, il momento e la soluzione in una sezione `## RQ<n>` sotto la tabella, con la forma di `formats/request-for-architecture-work.md`, e porta la riga a `proposed`. Rispetto a una change request ci sono tre differenze:
+
+- **la proposta aspetta sempre l'umano**, con qualunque delega, quindi `run` non termina mai con `applied` o `delegated`
+- **il file contiene anche le altre Request**, quindi il comando modifica soltanto la riga e la sezione della Request esaminata, e `discarded` riguarda una modifica di quelle sole parti
+- **prima di scrivere, il comando attende fino a 30 secondi** che le altre session committino le proprie righe. Se una riga resta non committata, il job termina con exit code 1 e la proposta non viene scritta. La stessa attesa vale per `record` e per `close`
+
+**L'umano risponde con `answer` oppure con `close --decision leave`.** Con `answer` la conversazione scrive gli oggetti dell'esito confermato, poi aggiorna la riga con il sottocomando `record`, che il primo messaggio le ha indicato. L'ultima riga di `run-answer` vale `closed` quando la riga è conclusa, e `waiting` quando resta `proposed`.
+
+```bash
+loom-architect-plugin/scripts/triage.py record --status taken --link <path> architecture/architecture-work-requests.md#RQ<n>
+loom-architect-plugin/scripts/triage.py record --status discarded --reason-file <file> architecture/architecture-work-requests.md#RQ<n>
+```
+
+- **`record`** viene eseguito dalla cartella del progetto, scrive nella riga il link oppure il motivo, rimuove la sezione della proposta e committa il solo file. Il link è un path relativo ad `architecture/`, che può terminare con `#` e l'id di un requirement, e viene rifiutato quando l'oggetto non esiste o non si trova in una cartella `architecture/`. Con `--reason-file -` il motivo viene letto dallo standard input
+- **`close --decision leave`** respinge la proposta senza la conversazione: la riga passa a `discarded` con il motivo «l'umano ha respinto la proposta». Questa risposta non è ammessa quando l'esito proposto è già `discard`, perché l'umano conferma lo scarto oppure scrive che cosa vuole. `--decision approve` non è ammesso per una Request
+
+Exit code di `record`: **0** riga conclusa · **1** un guasto, un oggetto che non esiste oppure un hook che ha rifiutato il commit, e il file è quello di prima · **2** argomenti non validi, oppure una Request che non è `proposed`.
 
 ## La delega del triage
 
