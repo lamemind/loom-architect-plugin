@@ -22,7 +22,7 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **la skill `architecture`**, il comando con cui l'umano dichiara che una chat è di architettura
 - **la skill `state-analysis`**, che l'umano invoca in ogni momento dal progetto con gli oggetti comuni: legge le task, la roadmap, le change request, le open question, le Request aperte, i draft e ciò che è previsto in `architecture/` e non ha ancora una task, per i progetti del registro, e propone al massimo sette cose da fare. Conserva il journal e la soglia di attenzione in `.state-analysis/`, fuori da git
 - **l'hook `hooks/inject-index.sh`**, che inietta l'indice di `architecture/` all'avvio di ogni session
-- **il contratto del triage**, `triage/contract.md`, che la conversazione di triage di una change request riceve nel primo messaggio: come esamina la change request, gli esiti ammessi, le azioni riservate all'umano, i due output della proposta, e come esegue la risposta dell'umano oppure la proposta che la delega comprende
+- **il contratto del triage**, `triage/contract.md`, che la conversazione di triage di una change request riceve nel primo messaggio: come esamina la change request, gli esiti ammessi, le azioni riservate all'umano, il tema e il momento, i due output della proposta, e come esegue la risposta dell'umano oppure la proposta che la delega comprende
 - **lo script `scripts/triage.py`**, che accoda il triage delle change request indicate o di tutte quelle aperte di un progetto, avvia una conversazione per ciascuna e ne scrive la proposta nella change request, poi fa eseguire alla conversazione le soluzioni che la delega comprende, le inoltra la risposta dell'umano oppure chiude la change request senza la conversazione
 - **i testi della preparazione**, in `preparation/`: il contratto della conversazione che divide in task un work package confermato, le istruzioni della conversazione che giudica le domande, e la nota che riceve ogni preflight
 - **lo script `scripts/prepare.py`**, che accoda ed esegue la preparazione di un work package
@@ -135,6 +135,15 @@ Il job esegue `triage.py run`, che avvia una conversazione nel progetto della ch
 
 **La proposta ha due output.** La conversazione scrive prima in chat il messaggio «Esame della change request», che contiene le evidenze, le alternative scartate, i dubbi e gli altri fatti trovati. Solo dopo restituisce la proposta, quindi un errore trovato durante l'esame viene corretto prima che il file esista. La sezione `## Proposal` della change request contiene ciò che serve a decidere e a eseguire: la sintesi, la soluzione e i testi da scrivere.
 
+**La proposta riporta il tema e il momento**, che il comando scrive nel front matter:
+
+| Field | Valori |
+| --- | --- |
+| `triage-theme` | `<progetto>/<feature>`, dove la feature è un file di `architecture/requirements/` di un progetto del registro, oppure `none` |
+| `triage-when` | `now`, `before-launch <progetto>/<numero>`, `next-work` oppure `human-choice`. `before-launch` nomina uno o più passi aperti di una roadmap, separati da una virgola |
+
+Il primo messaggio elenca i temi e i passi aperti che esistono in quel momento, e il contratto contiene le condizioni di ogni valore. Prima di scrivere la proposta il comando confronta i due valori con i file. Quando un valore non è ammesso, il comando ne invia il motivo alla conversazione, che corregge soltanto il tema e il momento, al massimo due volte. Se il valore resta errato, il job termina con exit code 1 e il file non cambia. I due field non vengono più aggiornati, nemmeno quando la roadmap cambia.
+
 L'ultima riga dell'output del job riporta l'esito:
 
 | Esito | Significato |
@@ -199,7 +208,7 @@ loom-architect-plugin/scripts/triage.py close --project <id> --projects <registr
 - **`answer`** scrive nella lane `triage` il job che inoltra la decisione alla conversazione di triage. Con `approve` il job invia il messaggio di approvazione del contratto, e con `reject` il job chiede una soluzione diversa. Il nome del job precede i nomi dei triage, quindi la lane lo lancia per primo. Il job esegue `triage.py run-answer`, che riprende la conversazione per un turno, con il modello e l'effort con cui ha risposto e con il permission mode del progetto, `--permission-mode`, e nega ogni richiesta di permesso. `bypassPermissions` non è ammesso
 - **`close`** chiude la change request senza la conversazione, con `decided-by: human`. L'umano sceglie `approve` per approvare una proposta con l'esito `archive`, e il comando scrive `triage-review: approved`. L'umano sceglie `leave` per non intervenire, e il comando scrive `triage-review: rejected`. Con `approve` l'outcome riporta, dopo la frase fissa, la sintesi della proposta. Il comando non verifica di nuovo il fatto
 
-L'ultima riga dell'output di `run-answer` vale `closed` quando la conversazione ha chiuso la change request, e `waiting` quando si è fermata con una domanda o senza completare la soluzione: in quel caso la change request resta `proposed`, e l'ultimo messaggio della conversazione compare nell'output. Dopo il turno `run-answer` esegue il push come `run`.
+L'ultima riga dell'output di `run-answer` vale `closed` quando la conversazione ha chiuso la change request, e `waiting` quando si è fermata con una domanda o senza completare la soluzione, per esempio perché un file da modificare contiene una modifica non committata di un'altra session: in quel caso la change request resta `proposed`, e l'ultimo messaggio della conversazione compare nell'output. Dopo il turno `run-answer` esegue il push come `run`.
 
 Exit code di `answer`: **0** job scritto · **2** argomenti non validi, oppure una change request che non è `proposed`, che non ha una conversazione o che ha già una risposta in coda o in corso. Exit code di `run-answer`: come `run`. Exit code di `close`: **0** change request chiusa · **1** un guasto, oppure un hook che ha rifiutato il commit, e il file è quello di prima · **2** argomenti non validi, oppure una change request che non può essere chiusa così.
 
