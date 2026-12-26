@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Prints the open work of every registered project: tasks, change requests, open questions, Requests and drafts.
+"""Prints the open work of every registered project: tasks, change requests, open questions, Requests, drafts and gaps.
 
 Reads the files of the projects and never writes. The position of a task is the first true condition: `running`, in a
 roadmap, `blocked by` an open dependency, `unplaced`. The open Requests are printed for every project, also below the
-attention threshold, because an idea of the human waits there for an evaluation.
+attention threshold, because an idea of the human waits there for an evaluation. A gap is something the architecture
+already wants, that is missing and has no task: an increment of a capability, a row of an assessment, a requirement.
 
 Usage: collect_state.py [--above project,project,...] [--shared <project>] [--projects <registry>]
        collect_state.py --last-message <session id>
@@ -23,6 +24,7 @@ from functools import cache, cached_property
 from pathlib import Path
 
 WAITING_STATUSES = {"open", "proposed"}
+OPEN_REQUIREMENT_STATES = ("non soddisfatto", "in parte", "rinviato")
 REQUEST_STATUSES = {"open", "taken", "closed", "discarded"}
 CLAUDE_FOLDER = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
 REGISTRY_NAME = "loom-projects.json"
@@ -30,6 +32,7 @@ RECENT_CHAT_AGE = timedelta(days=14)
 CLOSED_GLYPH = "✔"
 RUNNING_GLYPH = "🟡"
 LAST_ORDER = 10**6
+GAP_TEXT_LENGTH = 160
 
 # The same forms that perimeter.py of loom-works reads in `## Dependencies`, in `Parent Task` and in `## Membri`.
 TASK_REFERENCE = re.compile(r"(?<![\w.-])(?:([A-Za-z0-9][\w.-]*)[*`]*·[*`]*)?(T\d+)(?!\d)")
@@ -92,6 +95,20 @@ def section_lines(file_text: str, section_title: str) -> list[str]:
 def row_cells(table_row: str) -> list[str]:
     row_text = table_row.strip().removeprefix("|").removesuffix("|")
     return [cell_text.strip() for cell_text in re.split(r"(?<!\\)\|", row_text)]
+
+
+def table_records(file_text: str) -> list[dict[str, str]]:
+    """The rows of every table of a file, with the names of the columns as keys."""
+    parsed_records: list[dict[str, str]] = []
+    column_names: list[str] = []
+    for text_line in file_text.splitlines():
+        if not text_line.startswith("|"):
+            column_names = []
+        elif not column_names:
+            column_names = row_cells(text_line)
+        elif not re.fullmatch(r"[|\s:-]+", text_line):
+            parsed_records.append(dict(zip(column_names, row_cells(text_line))))
+    return parsed_records
 
 
 def front_matter(file_text: str) -> dict[str, str]:
@@ -311,6 +328,42 @@ def open_request_count(loom_project: Project) -> int:
     return sum(request_status == "open" for *_, request_status in work_requests(loom_project))
 
 
+def folder_records(loom_project: Project, folder_name: str) -> list[tuple[str, dict[str, str]]]:
+    return [
+        (file_path.stem, table_record)
+        for file_path in loom_project.architecture_files(f"{folder_name}/*.md")
+        for table_record in table_records(read_text(file_path))
+    ]
+
+
+def architecture_gaps(loom_project: Project) -> list[tuple[str, str, str]]:
+    """The name, the state and the text of what is wanted and missing. A gap with a task is already among the tasks."""
+    found_gaps = []
+    for capability_name, table_record in folder_records(loom_project, "capabilities"):
+        if table_record.get("Stato") == "target" and not table_record.get("Task"):
+            gap_name = f"{capability_name}, increment {table_record.get('Increment')}"
+            found_gaps.append((gap_name, "target", table_record.get("Che cosa consegna", "")))
+    for assessment_name, table_record in folder_records(loom_project, "capability-assessments"):
+        if table_record.get("Voluto") == "sì" and table_record.get("Oggi") != "in uso":
+            found_gaps.append((assessment_name, table_record.get("Oggi", ""), next(iter(table_record.values()))))
+    for _, table_record in folder_records(loom_project, "requirements"):
+        requirement_state = table_record.get("Stato", "")
+        is_open_requirement = requirement_state.startswith(OPEN_REQUIREMENT_STATES)
+        if is_open_requirement and not table_record.get("Task"):
+            found_gaps.append((table_record.get("Id", ""), requirement_state, table_record.get("Requirement", "")))
+    return found_gaps
+
+
+def shortened_text(full_text: str) -> str:
+    return full_text if len(full_text) <= GAP_TEXT_LENGTH else full_text[:GAP_TEXT_LENGTH].rstrip() + "…"
+
+
+def print_gaps(loom_project: Project) -> None:
+    for gap_name, gap_state, gap_text in architecture_gaps(loom_project):
+        gap_reference = f"{loom_project.project_name}·{gap_name}"
+        print(f"- GAP {gap_reference} | {shortened_text(gap_state)} | {shortened_text(gap_text)}")
+
+
 def print_requests(loom_project: Project, line_indent: str = "") -> None:
     for request_id, request_date, request_words, request_status in work_requests(loom_project):
         request_reference = f"{loom_project.project_name}·{request_id}"
@@ -331,6 +384,7 @@ def print_architecture(loom_project: Project) -> None:
     print_requests(loom_project)
     for file_path, file_text in draft_objects(loom_project):
         print(f"- DRAFT {file_path.relative_to(loom_project.root_path)} | {first_heading(file_text)}")
+    print_gaps(loom_project)
 
 
 def print_project(loom_project: Project, project_tasks: list[Task], task_positions: dict[str, str]) -> None:

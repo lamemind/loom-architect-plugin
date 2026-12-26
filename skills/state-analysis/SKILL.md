@@ -10,7 +10,7 @@ allowed-tools: Bash, Read, Grep, Glob, Write, Edit
 
 L'umano vuole sapere che cosa conviene fare adesso. **Scrivi al massimo sette proposte, già verificate, che l'umano può accettare senza aprire un file.** Poche proposte giuste valgono più di sette: un elenco lungo è il fallimento di questa analisi.
 
-**Che cosa proponi dipende dallo stato dell'architettura.** Un draft o una decision mancante che ferma un lavoro viene prima di ogni altra cosa. Quando i work package sono pronti, proponi di avviarli. Quando mancano gli uni e gli altri, proponi un'architettura nuova da cominciare.
+**Che cosa proponi dipende dallo stato dell'architettura.** Un draft o una decision mancante che ferma un lavoro viene prima di ogni altra cosa. Quando i work package sono pronti, proponi di avviarli. Quando mancano gli uni e gli altri, proponi un'architettura nuova da cominciare, a partire da ciò che l'umano vuole già e che manca.
 
 La skill si usa dal progetto che contiene gli oggetti comuni a più progetti. Fino alla risposta dell'umano non modificare nessun file, tranne quelli in `.state-analysis/`, nella root del progetto. Se la cartella non esiste, creala con un `.gitignore` che contiene `*`.
 
@@ -26,6 +26,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/state-analysis/collect_state.py" --above "
 
 Lo script stampa per ogni task la posizione: `running`, `roadmap …`, `blocked by …` oppure `unplaced`, cioè da collocare. Accanto a una task compare l'ultima chat delle ultime due settimane, con il suo id. Dei progetti sotto la soglia lo script stampa solo i numeri, le change request che bloccano un lavoro e le Request aperte.
 
+Una riga `GAP` riporta ciò che è già previsto in `architecture/`, che manca e che non ha una task: un increment `target` di una Business Capability, una riga di un Capability Assessment con Voluto `sì`, un requirement non soddisfatto, in parte o rinviato.
+
 Leggi poi `architecture/roadmap.md`, la roadmap di ogni altro progetto sopra la soglia che ne ha una, e `.state-analysis/journal.md`, che contiene le analisi precedenti con le risposte dell'umano.
 
 ## 2. Scegli i candidati
@@ -38,11 +40,13 @@ Scegli al massimo dodici candidati, in quest'ordine:
 4. il passo successivo della roadmap, e un work package pronto
 5. almeno una task `unplaced`, se ne esistono
 6. almeno una Request aperta, se ne esistono: la più vecchia, quando nessuna riguarda un altro candidato
+7. un `GAP`, quando nessun work package è pronto da avviare
 
 - **una decisione che richiede un approfondimento** diventa la proposta di una chat di architettura dedicata, e non una scelta da fare al volo
 - **una decisione che chiude più oggetti è una proposta sola**, e viene prima di una decisione che ne chiude uno. Cerca le change request e i draft che hanno la stessa risposta
 - **una change request non bloccante** diventa una proposta solo se riguarda un altro candidato o se fa parte di un gruppo
-- **una Request aperta**, `RQ` nell'output, è un'idea che l'umano ha depositato senza valutarla. La valutazione spetta a questa analisi, e l'umano la conferma: proponi uno solo fra una Vision, una open question, un ADR, una task oppure lo scarto con un motivo. Più Request con lo stesso target sono una proposta sola. Lo script elenca le Request di tutti i progetti, anche sotto la soglia
+- **una Request aperta**, `RQ` nell'output, è un'idea che l'umano ha depositato senza valutarla. La valutazione spetta a questa analisi, e l'umano la conferma: proponi uno solo fra una Vision, una open question, un ADR, una task oppure lo scarto con un motivo. Più Request con lo stesso target sono una proposta sola
+- **un `GAP`** diventa la proposta di una chat di architettura, con il verbo Progetta. Più righe con lo stesso target sono una proposta sola. Escludi un `GAP` che la roadmap contiene già in un passo aperto, o in un work package in attesa la cui condizione non si è verificata, un requirement a cui manca soltanto una verifica, e un requirement rinviato il cui segnale non è scattato: controlla il segnale prima di proporlo
 - **una task `running`** diventa una proposta solo se aspetta l'umano
 - **per un lavoro fermo da più di un mese** la proposta chiede prima se interessa ancora, e non propone come riprenderlo
 - **un'urgenza richiede una data verificata** su una fonte. Senza la verifica la proposta non la nomina
