@@ -22,7 +22,7 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **la skill `architecture`**, il comando con cui l'umano dichiara che una chat è di architettura
 - **la skill `state-analysis`**, che l'umano invoca in ogni momento dal progetto con gli oggetti comuni: legge l'elenco di ciò che aspetta l'umano (§Ciò che aspetta l'umano), le task, le roadmap, le change request e le Request non ancora esaminate, e ciò che è previsto in `architecture/` e non ha ancora una task, per i progetti del registro, e propone al massimo sette cose da fare. Il suo output è un testo, e l'ordine dell'elenco non cambia. Conserva l'ultimo elenco letto, il journal e la soglia di attenzione in `.state-analysis/`, fuori da git
 - **l'hook `hooks/inject-index.sh`**, che inietta l'indice di `architecture/` all'avvio di ogni session
-- **il contratto del triage**, `triage/contract.md`, che la conversazione di triage riceve nel primo messaggio: come esamina una change request oppure una Request, gli esiti ammessi per ciascuna, le azioni riservate all'umano, il tema e il momento, i due output della proposta, e come esegue la risposta dell'umano oppure la proposta che la delega comprende
+- **il contratto del triage**, `triage/triage-contract.md`, che la conversazione di triage riceve nel primo messaggio: come esamina una change request oppure una Request, gli esiti ammessi per ciascuna, le azioni riservate all'umano, il tema e il momento, i due output della proposta, e come esegue la risposta dell'umano oppure la proposta che la delega comprende
 - **lo script `scripts/triage.py`**, che accoda il triage delle change request indicate o di tutte quelle aperte di un progetto, avvia una conversazione per ciascuna e ne scrive la proposta nella change request, poi fa eseguire alla conversazione le soluzioni che la delega comprende, le inoltra la risposta dell'umano oppure chiude la change request senza la conversazione. Lo script esamina allo stesso modo anche le Request (§Il triage delle Request)
 - **lo script `scripts/awaiting-human.py`**, che stampa in JSON, già ordinato, ciò che aspetta l'umano in tutti i progetti del registro
 - **i testi della preparazione**, in `preparation/`: il contratto della conversazione che divide in task un work package confermato, le istruzioni della conversazione che giudica le domande, e la nota che riceve ogni preflight
@@ -110,10 +110,10 @@ Exit code: **0** elenco stampato, anche incompleto · **1** registro illeggibile
 
 **La preparazione divide in task un work package confermato nella roadmap, senza l'umano, e fa eseguire il preflight di ogni task.** Lavorano due conversazioni, e ciascuna riceve il proprio testo nel primo messaggio:
 
-- **`preparation/contract.md`** è il contratto della conversazione che scrive le task: gli ingressi, il testo di una task, le scelte che mancano, le conseguenze di ogni tipo di domanda e il segnale di blocco. La conversazione crea le task con il plugin `loom-works`, e consegna le change request con il plugin `loom-feedback`
-- **`preparation/judgment.md`** contiene le istruzioni della conversazione che giudica le domande, in sola lettura. Per ogni domanda stabilisce se la risposta cambia un oggetto di `architecture/`, e se vincola più task o più progetti. Il testo non rivela le conseguenze del verdetto, che lo influenzerebbero
+- **`preparation/preparation-contract.md`** è il contratto della conversazione che scrive le task: gli ingressi, il testo di una task, le scelte che mancano, le conseguenze di ogni tipo di domanda e il segnale di blocco. La conversazione crea le task con il plugin `loom-works`, e consegna le change request con il plugin `loom-feedback`
+- **`preparation/preparation-judgment.md`** contiene le istruzioni della conversazione che giudica le domande, in sola lettura. Per ogni domanda stabilisce se la risposta cambia un oggetto di `architecture/`, e se vincola più task o più progetti. Il testo non rivela le conseguenze del verdetto, che lo influenzerebbero
 
-- **`preparation/preflight.md`** è la nota che ogni preflight riceve in coda al proprio comando: nessuno legge la chat mentre lavora, e il testo finale comincia con la riga che fa comparire la chat fra quelle che aspettano l'umano
+- **`preparation/preflight-note.md`** è la nota che ogni preflight riceve in coda al proprio comando: nessuno legge la chat mentre lavora, e il testo finale comincia con la riga che fa comparire la chat fra quelle che aspettano l'umano
 
 La conferma di una riga della roadmap vale come direttiva a compilare la sola cella Task dei suoi requirement.
 

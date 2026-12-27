@@ -133,7 +133,7 @@ from work_request import (  # noqa: E402
     DISCARD_OUTCOME, WORK_REQUESTS_PATH, WorkRequest, named_request_id, object_link, reason_cell, request_addresses,
 )
 
-CONTRACT_PATH = PLUGIN_ROOT / "triage" / "contract.md"
+CONTRACT_PATH = PLUGIN_ROOT / "triage" / "triage-contract.md"
 RESERVED_ACTIONS_HEADER = ["Id", "Azione o caso"]
 WORK_REQUEST_OUTCOMES_HEADER = ["Esito di una Request", "Quando", "Che cosa scrivi dopo la conferma"]
 TRIAGE_LANE = "triage"

@@ -18,8 +18,8 @@ from conversation import Conversation, ConversationError, read_rule, reading_opt
 from work_package import CHANGE_REQUESTS_FOLDER, OPEN_STEPS_ANCHOR, TASK_ID_PATTERN, WorkPackage
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
-CONTRACT_PATH = PLUGIN_ROOT / "preparation" / "contract.md"
-JUDGMENT_PATH = PLUGIN_ROOT / "preparation" / "judgment.md"
+CONTRACT_PATH = PLUGIN_ROOT / "preparation" / "preparation-contract.md"
+JUDGMENT_PATH = PLUGIN_ROOT / "preparation" / "preparation-judgment.md"
 # The first line of the message that opens the second phase; the contract of the preparation states it.
 DELIVERY_MESSAGE = "Consegna le domande bloccanti."
 BLOCK_SIGNAL = re.compile(rf"^\s*⛔ Change request bloccante: `?({CHANGE_REQUESTS_FOLDER}/[^\s`]+\.md)", re.M)

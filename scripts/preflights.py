@@ -28,7 +28,7 @@ from activity_models import answer_records
 from conversation import usage_tokens
 from preparation_conversations import PLUGIN_ROOT, question_blocks
 
-PREFLIGHT_NOTE_PATH = PLUGIN_ROOT / "preparation" / "preflight.md"
+PREFLIGHT_NOTE_PATH = PLUGIN_ROOT / "preparation" / "preflight-note.md"
 COMPLETED_LINES = ("✅ Preflight completato", "🛫 Nessuna ambiguità rilevata")
 QUESTION_LINE = "❓ Domanda per l'orchestrator"
 SESSION_LINE = re.compile(r"^sessionId:\s*(\S+)", re.M)
