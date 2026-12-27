@@ -153,8 +153,9 @@ DELEGATED_MESSAGE = "Esegui la proposta entro la delega."
 CLOSINGS = {
     "approve": ("approved", "L'umano ha approvato la proposta di archiviazione, e la change request è chiusa senza altre "
                             "modifiche e senza la conversazione di triage."),
-    "leave": ("rejected", "L'umano ha deciso di non intervenire: la change request è chiusa senza altre modifiche, e la "
-                          "soluzione della sezione `## Proposal` non è stata eseguita."),
+    "leave": ("rejected", "L'umano ha deciso di non intervenire: la change request è chiusa senza eseguire la soluzione "
+                          "della sezione `## Proposal`. Il comando non ha controllato se un'esecuzione interrotta prima "
+                          "della chiusura ne ha già applicato una parte."),
 }
 REFUSED_PROPOSAL_REASON = "l'umano ha respinto la proposta"
 # The lane launches the job with the lowest name: the human waits for an answer, and the triages start with the year.
