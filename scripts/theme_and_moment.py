@@ -1,14 +1,15 @@
 """The theme of an entry of the architecture and the moment in which the decision of the human is needed.
 
 The theme is a feature, `<project>/<file of architecture/requirements/ without its extension>`, or `none`. The moment
-`before-launch` names open steps of a roadmap, `<project of the roadmap>/<number of the step>`. The contract of the
-triage says how a conversation assigns them. They are written once, with the proposal, and nothing updates them.
+`before-launch` names open work packages of a roadmap, `<project of the roadmap>/<number of the work package>`. The
+contract of the triage says how a conversation assigns them. They are written once, with the proposal, and nothing
+updates them.
 """
 
 from dataclasses import dataclass
 from pathlib import Path
 
-from work_package import REQUIREMENTS_FOLDER, ROADMAP_PATH, open_step_numbers
+from work_package import REQUIREMENTS_FOLDER, ROADMAP_PATH, open_package_numbers
 
 NO_THEME = "none"
 BEFORE_LAUNCH = "before-launch"
@@ -21,11 +22,11 @@ MOMENT_FIELD = "triage-when"
 class DecisionTiming:
     theme: str
     moment: str
-    open_steps: tuple[str, ...]
+    open_packages: tuple[str, ...]
 
     @property
     def moment_text(self) -> str:
-        return f"{self.moment} {', '.join(self.open_steps)}".rstrip()
+        return f"{self.moment} {', '.join(self.open_packages)}".rstrip()
 
     def front_matter_fields(self) -> dict[str, str]:
         return {THEME_FIELD: self.theme, MOMENT_FIELD: self.moment_text}
@@ -39,21 +40,22 @@ def known_themes(projects: dict[str, str]) -> list[str]:
     )]
 
 
-def open_steps_of_roadmaps(projects: dict[str, str]) -> dict[Path, list[str]]:
-    """The names of the open steps of every roadmap; a project without a readable roadmap has none."""
-    found_steps = {}
+def open_packages_of_roadmaps(projects: dict[str, str]) -> dict[Path, list[str]]:
+    """The names of the open work packages of every roadmap; a project without a readable roadmap has none."""
+    found_packages = {}
     for project_id, project_root in projects.items():
         roadmap_path = Path(project_root) / ROADMAP_PATH
         try:
-            step_numbers = open_step_numbers(roadmap_path.read_text(encoding="utf-8"))
+            package_numbers = open_package_numbers(roadmap_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        found_steps[roadmap_path] = [f"{project_id}/{step_number}" for step_number in step_numbers]
-    return found_steps
+        found_packages[roadmap_path] = [f"{project_id}/{package_number}" for package_number in package_numbers]
+    return found_packages
 
 
-def known_open_steps(projects: dict[str, str]) -> list[str]:
-    return [step_name for step_names in open_steps_of_roadmaps(projects).values() for step_name in step_names]
+def known_open_packages(projects: dict[str, str]) -> list[str]:
+    return [package_name for package_names in open_packages_of_roadmaps(projects).values()
+            for package_name in package_names]
 
 
 def timing_refusal(timing: DecisionTiming, projects: dict[str, str]) -> str:
@@ -64,11 +66,12 @@ def timing_refusal(timing: DecisionTiming, projects: dict[str, str]) -> str:
                        f"{REQUIREMENTS_FOLDER}/ of a project of the registry")
     if timing.moment not in KNOWN_MOMENTS:
         reasons.append(f"the moment «{timing.moment}» is not one of {', '.join(KNOWN_MOMENTS)}")
-    elif timing.moment == BEFORE_LAUNCH and not timing.open_steps:
-        reasons.append(f"{BEFORE_LAUNCH} names no open step")
-    elif timing.moment != BEFORE_LAUNCH and timing.open_steps:
-        reasons.append(f"only {BEFORE_LAUNCH} names open steps, and the moment is {timing.moment}")
-    unknown_steps = [step_name for step_name in timing.open_steps if step_name not in known_open_steps(projects)]
-    if unknown_steps:
-        reasons.append(f"not among the open steps of a roadmap: {', '.join(unknown_steps)}")
+    elif timing.moment == BEFORE_LAUNCH and not timing.open_packages:
+        reasons.append(f"{BEFORE_LAUNCH} names no open work package")
+    elif timing.moment != BEFORE_LAUNCH and timing.open_packages:
+        reasons.append(f"only {BEFORE_LAUNCH} names open work packages, and the moment is {timing.moment}")
+    known_packages = known_open_packages(projects)
+    unknown_packages = [package_name for package_name in timing.open_packages if package_name not in known_packages]
+    if unknown_packages:
+        reasons.append(f"not among the open work packages of a roadmap: {', '.join(unknown_packages)}")
     return "; ".join(reasons)

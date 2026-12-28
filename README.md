@@ -89,7 +89,7 @@ L'output ha la forma `{"entries": [...], "unreadable": [...]}`. Ogni voce ha que
 | `waiting_since` | da quando la voce aspetta: la data della domanda, dell'ultima proposta, dell'oggetto o del kill switch |
 | `chat` | l'id della chat da riprendere |
 
-**Una voce ferma un lavoro** quando è la domanda di una task, una change request bloccante, un draft o una open question che la riga di un passo aperto di una roadmap nomina, oppure il kill switch. La riga nomina un oggetto con il link al suo file o con l'id numerato, per esempio `OQ7`. Il momento `now` da solo non ferma un lavoro.
+**Una voce ferma un lavoro** quando è la domanda di una task, una change request bloccante, un draft o una open question che la riga di un work package aperto di una roadmap nomina, oppure il kill switch. La riga nomina un oggetto con il link al suo file o con l'id numerato, per esempio `OQ7`. Il momento `now` da solo non ferma un lavoro.
 
 **L'ordine è**: ciò che ferma un lavoro, le voci `now`, quelle `before-launch`, poi le altre. In ogni gruppo viene prima la voce che aspetta da più tempo.
 
@@ -128,7 +128,7 @@ loom-architect-plugin/scripts/prepare.py enqueue --projects <registry.json> \
 
 **Un work package viene indicato con il progetto della roadmap e con il numero d'ordine della riga**, per esempio `factory/10`. Il comando scrive un job nella lane `default` dello shuttle, che lavora nel progetto dei requirement, e termina con exit code 2, con il motivo e senza scrivere niente, in questi casi:
 
-- la riga non è fra i passi aperti, non nomina nessun requirement, oppure ne nomina in più progetti o uno che non esiste
+- la riga non è fra i work package aperti, non nomina nessun requirement, oppure ne nomina in più progetti o uno che non esiste
 - la preparazione dello stesso work package è già in coda o in corso
 - il progetto non ha il permission mode `auto`, con cui la preparazione può scrivere senza l'umano, oppure non ha la lista delle task
 - i file dei requirement contengono modifiche non committate
@@ -188,9 +188,9 @@ Il job esegue `triage.py run`, che avvia una conversazione nel progetto della ch
 | Field | Valori |
 | --- | --- |
 | `triage-theme` | `<progetto>/<feature>`, dove la feature è un file di `architecture/requirements/` di un progetto del registro, oppure `none` |
-| `triage-when` | `now`, `before-launch <progetto>/<numero>`, `next-work` oppure `human-choice`. `before-launch` nomina uno o più passi aperti di una roadmap, separati da una virgola |
+| `triage-when` | `now`, `before-launch <progetto>/<numero>`, `next-work` oppure `human-choice`. `before-launch` nomina uno o più work package aperti di una roadmap, separati da una virgola |
 
-Il primo messaggio elenca i temi e i passi aperti che esistono in quel momento, e il contratto contiene le condizioni di ogni valore. Prima di scrivere la proposta il comando confronta i due valori con i file. Quando un valore non è ammesso, il comando ne invia il motivo alla conversazione, che corregge soltanto il tema e il momento, al massimo due volte. Se il valore resta errato, il job termina con exit code 1 e il file non cambia. I due field non vengono più aggiornati, nemmeno quando la roadmap cambia.
+Il primo messaggio elenca i temi e i work package aperti che esistono in quel momento, e il contratto contiene le condizioni di ogni valore. Prima di scrivere la proposta il comando confronta i due valori con i file. Quando un valore non è ammesso, il comando ne invia il motivo alla conversazione, che corregge soltanto il tema e il momento, al massimo due volte. Se il valore resta errato, il job termina con exit code 1 e il file non cambia. I due field non vengono più aggiornati, nemmeno quando la roadmap cambia.
 
 L'ultima riga dell'output del job riporta l'esito:
 

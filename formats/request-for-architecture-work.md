@@ -43,7 +43,7 @@ togaf: C220-Part4e §4.2.17 Request for Architecture Work
 
 **Tema**: `<progetto>/<feature>`, oppure `none`
 
-**Momento**: `<now, before-launch con i passi che nomina, next-work oppure human-choice>`
+**Momento**: `<now, before-launch con i work package che nomina, next-work oppure human-choice>`
 
 **Confidenza**: <un numero da 0 a 1>
 

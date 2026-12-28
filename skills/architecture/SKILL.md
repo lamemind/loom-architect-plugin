@@ -30,7 +30,7 @@ Se il tema è vuoto e la chat non ne contiene già uno, chiedi all'umano su che 
 3. **Descrivi com'è oggi** la sola parte che cambia. Una descrizione dell'intero sistema ripeterebbe il codice
 4. **Descrivi come sarà**, in un requirement, in un processo di `landscape/` o in una capability, e la distanza da oggi. Un cambiamento con una Vision raccoglie le due descrizioni e la distanza nel Definition Document
 5. **Registra ogni decision** in un ADR, con le alternative scartate e il motivo. Un punto non deciso diventa una open question
-6. **Proponi i work package**, cioè i record della roadmap. Per ognuno mostra prima i fattori contro: i passi già aperti, quelli sulla stessa area e le domande senza risposta. L'umano conferma ogni record, e dopo la conferma chiedi se preparare subito il work package (§La preparazione di un work package confermato)
+6. **Proponi i work package**, cioè i record della roadmap. Per ognuno mostra prima i fattori contro: i work package già aperti, quelli sulla stessa area e le domande senza risposta. L'umano conferma ogni record, e dopo la conferma chiedi se preparare subito il work package (§La preparazione di un work package confermato)
 
 Le fasi non sono turni: quando una risposta dell'umano cambia un oggetto già scritto, correggi l'oggetto. Committa un gruppo di oggetti legati appena è completo, come prescrive `write-object`.
 

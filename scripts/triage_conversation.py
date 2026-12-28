@@ -40,14 +40,14 @@ def object_schema(field_schemas: dict[str, dict]) -> dict:
             "properties": field_schemas}
 
 
-def timing_schemas(themes: Sequence[str], open_steps: Sequence[str]) -> dict[str, dict]:
+def timing_schemas(themes: Sequence[str], open_packages: Sequence[str]) -> dict[str, dict]:
     """The schemas of the theme and of the moment, which list what exists now."""
     # An empty `enum` is not a valid schema.
-    steps_schema = {"items": {"enum": list(open_steps)}} if open_steps else {"maxItems": 0}
+    packages_schema = {"items": {"enum": list(open_packages)}} if open_packages else {"maxItems": 0}
     return {
         "theme": {"enum": list(themes)},
         "moment": {"enum": list(KNOWN_MOMENTS)},
-        "open_steps": {"type": "array", **steps_schema},
+        "open_packages": {"type": "array", **packages_schema},
     }
 
 
@@ -75,7 +75,7 @@ def output_schemas(
 def read_timing(output_fields: dict) -> DecisionTiming:
     try:
         return DecisionTiming(output_fields["theme"], output_fields["moment"],
-                              tuple(dict.fromkeys(output_fields["open_steps"])))
+                              tuple(dict.fromkeys(output_fields["open_packages"])))
     except (KeyError, TypeError) as error:
         raise ConversationError(f"the output has no theme and moment: {error!r}") from None
 
@@ -134,7 +134,7 @@ class TriageConversation(Conversation):
         corrected_fields = self.request_object(
             "Il comando non può scrivere il tema e il momento della proposta. Il motivo è questo:\n\n"
             f"```text\n{refusal_text}\n```\n\nControlla di nuovo i file, che possono essere cambiati durante l'esame, e "
-            "restituisci il tema, il momento e i passi aperti, secondo §Il tema e il momento del contratto. Il resto "
+            "restituisci il tema, il momento e i work package aperti, secondo §Il tema e il momento del contratto. Il resto "
             "della proposta non cambia.", self.timing_schema)
         return replace(refused_proposal, timing=read_timing(corrected_fields))
 

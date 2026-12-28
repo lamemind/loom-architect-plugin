@@ -19,7 +19,7 @@ Nel primo messaggio ricevi il progetto della roadmap, il numero d'ordine e il te
 Procedi in quest'ordine:
 
 1. **Leggi tutti gli oggetti** prima di scrivere la prima task. Leggi anche il codice che il lavoro modifica, quanto basta per assegnare la Size e le dipendenze.
-2. **Cerca le task già scritte.** Una preparazione precedente può essersi fermata a metà. Le trovi dagli id nella cella Task dei requirement, e fra le task con lo stesso puntatore la cui descrizione nomina questo passo della roadmap. Il puntatore da solo non basta, perché è uguale per tutte le righe.
+2. **Cerca le task già scritte.** Una preparazione precedente può essersi fermata a metà. Le trovi dagli id nella cella Task dei requirement, e fra le task con lo stesso puntatore la cui descrizione nomina questo work package. Il puntatore da solo non basta, perché è uguale per tutte le righe.
 3. **Dividi il lavoro in task.** Una task produce un risultato che si può verificare da solo. Può realizzare più requirement, e un requirement può richiedere più task. Scrivi il numero minore di task che rispetta questa regola.
 4. **Cerca le scelte che mancano** (§Le scelte che mancano), prima di scrivere le task.
 5. **Scrivi le task** (§Il testo di una task).
@@ -34,8 +34,8 @@ Crea ogni task con la skill `loom-works:create-task`, e scrivi `senza domande` n
 
 | Campo | Contenuto |
 | --- | --- |
-| Work Package | il puntatore alla roadmap, `<path>#passi-aperti`, con il path relativo alla root del progetto della task |
-| Description | il risultato, il passo della roadmap da cui la task deriva, con il numero e il progetto, i requirement con il loro id e gli oggetti da leggere, con un link per ciascuno |
+| Work Package | il puntatore alla roadmap, `<path>#work-package-aperti`, con il path relativo alla root del progetto della task |
+| Description | il risultato, il work package da cui la task deriva, con il numero e il progetto, i requirement con il loro id e gli oggetti da leggere, con un link per ciascuno |
 | Priority | quella che la riga dichiara, e `Med` quando la riga non la dichiara |
 | Size | S, M o L, a partire dal codice letto. Mai `Epic` |
 | Acceptance Criteria | almeno un criterio verificabile per ogni requirement della task, che ne cita l'id |
@@ -99,7 +99,7 @@ Per ogni domanda scrivi una change request con la skill `loom-feedback:write-cha
 
 - **due domande con la stessa risposta** ricevono una sola change request
 - **una domanda già consegnata** da una preparazione precedente, la cui change request è ancora aperta, non riceve un file nuovo: riporti quello che esiste
-- **`blocking`** nomina il work package, con il numero del passo e il progetto della roadmap
+- **`blocking`** nomina il work package, con il suo numero e il progetto della roadmap
 - **la descrizione** contiene la domanda, l'oggetto che manca o che cambia, le task che aspettano la risposta, e le risposte possibili con la conseguenza di ciascuna. Non ne raccomandi nessuna
 
 **L'ultimo messaggio contiene il segnale di blocco**, una riga per ogni change request, con il path dalla root del progetto:

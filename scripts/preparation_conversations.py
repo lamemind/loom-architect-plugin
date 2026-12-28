@@ -15,7 +15,7 @@ from pathlib import Path
 from activity_models import ModelSetting
 from change_request import InvalidRequest, RequestFile
 from conversation import Conversation, ConversationError, read_rule, reading_options
-from work_package import CHANGE_REQUESTS_FOLDER, OPEN_STEPS_ANCHOR, TASK_ID_PATTERN, WorkPackage
+from work_package import CHANGE_REQUESTS_FOLDER, OPEN_PACKAGES_ANCHOR, TASK_ID_PATTERN, WorkPackage
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 CONTRACT_PATH = PLUGIN_ROOT / "preparation" / "preparation-contract.md"
@@ -159,7 +159,7 @@ class WritingConversation(Conversation):
         roadmap_link = os.path.relpath(self.work_package.roadmap_path, self.work_package.project_root)
         self.send_message(
             f"{CONTRACT_PATH.read_text(encoding='utf-8').strip()}\n\n---\n\n{package_description(self.work_package)}\n"
-            f"- puntatore al work package, per ogni task: `{roadmap_link}#{OPEN_STEPS_ANCHOR}`\n"
+            f"- puntatore al work package, per ogni task: `{roadmap_link}#{OPEN_PACKAGES_ANCHOR}`\n"
             f"{projects_description(self.projects)}\nEsegui adesso la prima fase.\n")
         request_text = ("Restituisci adesso l'oggetto della prima fase, con i field che il contratto elenca. Riporta "
                         "soltanto le task che hai scritto e committato, e quelle che esistevano già.")

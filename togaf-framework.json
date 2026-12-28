@@ -344,10 +344,10 @@
       "isEnabled": true,
       "objectPath": "roadmap.md",
       "formatPath": "formats/architecture-roadmap.md",
-      "indexSummary": "passi scelti dall'umano, nel progetto degli oggetti comuni e in ogni progetto fuori dalla famiglia loom",
+      "indexSummary": "work package scelti dall'umano, nel progetto degli oggetti comuni e in ogni progetto fuori dalla famiglia loom",
       "useWhen": "l'umano ha confermato un work package dopo aver visto i fattori contro, oppure un work package aspetta una condizione",
       "avoidWhen": "il lavoro è una task singola che l'umano non ha collocato, e allora resta nella lista delle task. Un'idea non ancora valutata è una Request",
-      "endsWhen": "la riga di un passo viene rimossa quando l'umano usa il risultato per un lavoro vero"
+      "endsWhen": "la riga di un work package viene rimossa quando l'umano usa il risultato per un lavoro vero"
     },
     {
       "typeId": "work-package",

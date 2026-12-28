@@ -47,10 +47,10 @@ Leggi poi `architecture/roadmap.md`, la roadmap di ogni altro progetto sopra la 
 
 Scegli al massimo dodici candidati, in quest'ordine:
 
-1. ciò che ferma un passo aperto della roadmap: le voci con `stops_work` che riguardano il passo o una sua task. Lo script riconosce un draft o una open question soltanto quando la riga del passo li nomina, quindi cerca anche negli oggetti che la riga nomina ciò che il passo aspetta
+1. ciò che ferma un work package aperto della roadmap: le voci con `stops_work` che riguardano il work package o una sua task. Lo script riconosce un draft o una open question soltanto quando la riga del work package li nomina, quindi cerca anche negli oggetti che la riga nomina ciò che il work package aspetta
 2. ciò che ferma un altro lavoro, anche in un progetto sotto la soglia: le altre voci con `stops_work`, e una change request bloccante non ancora esaminata
 3. una scelta con una scadenza, per esempio una open question da decidere prima di un preflight, o una finestra fra due task che modificano gli stessi file
-4. il passo successivo della roadmap, e un work package pronto
+4. il work package aperto che viene dopo nella roadmap, e un work package in attesa la cui condizione si è verificata
 5. almeno una task `unplaced`, se ne esistono
 6. almeno una Request aperta, se ne esistono: la più vecchia, quando nessuna riguarda un altro candidato
 7. un `GAP`, quando nessun work package è pronto da avviare
@@ -61,7 +61,7 @@ Scegli al massimo dodici candidati, in quest'ordine:
 - **una change request non bloccante** diventa una proposta solo se riguarda un altro candidato o se fa parte di un gruppo
 - **una Request aperta**, `RQ` nell'output del secondo comando, è un'idea che l'umano ha depositato senza valutarla. La valutazione spetta a questa analisi, e l'umano la conferma: proponi uno solo fra i sei esiti che `${CLAUDE_PLUGIN_ROOT}/triage/triage-contract.md` descrive in §Gli esiti di una Request, e nessuno di essi crea una task. Più Request con lo stesso target sono una proposta sola
 - **una Request dell'elenco** è già stata esaminata dal triage, e aspetta la risposta dell'umano. Non valutarla di nuovo: la proposta ha il verbo Decidi, e riporta l'esito che si legge in `recommendation`
-- **un `GAP`** diventa la proposta di una chat di architettura, con il verbo Progetta. Più righe con lo stesso target sono una proposta sola. Escludi un `GAP` che la roadmap contiene già in un passo aperto, o in un work package in attesa la cui condizione non si è verificata, un requirement a cui manca soltanto una verifica, e un requirement rinviato il cui segnale non è scattato: controlla il segnale prima di proporlo
+- **un `GAP`** diventa la proposta di una chat di architettura, con il verbo Progetta. Più righe con lo stesso target sono una proposta sola. Escludi un `GAP` che la roadmap contiene già in un work package aperto, o in uno in attesa la cui condizione non si è verificata, un requirement a cui manca soltanto una verifica, e un requirement rinviato il cui segnale non è scattato: controlla il segnale prima di proporlo
 - **una task `running`** diventa una proposta solo se l'elenco contiene una sua domanda
 - **per un lavoro fermo da più di un mese** la proposta chiede prima se interessa ancora, e non propone come riprenderlo
 - **un'urgenza richiede una data verificata** su una fonte. Senza la verifica la proposta non la nomina
@@ -136,5 +136,5 @@ for i in $(seq 12); do loom-deck-headless status <sessionId> --wait 300 --root <
 - **una decisione su un oggetto di questo progetto** viene eseguita qui: la risposta dell'umano è la direttiva per la skill `write-object`, e per la skill che scrive e chiude le change request
 - **l'esito confermato di una Request aperta** è la direttiva per scrivere gli oggetti che la stessa sezione indica e per aggiornarne la riga, con la skill `write-object` e nel progetto che la contiene: `taken` con il link, appena l'oggetto esiste, oppure `discarded` con il motivo
 - **la risposta a una Request dell'elenco** viene consegnata alla conversazione di triage, nel field `chat`: è la conversazione che scrive gli oggetti e aggiorna la riga. Un sì senza correzioni è il solo messaggio `Approvo la proposta.`
-- **un lavoro da mettere in roadmap**: mostra prima i fattori contro, cioè i passi già aperti, quelli sulla stessa area e le domande senza risposta
+- **un lavoro da mettere in roadmap**: mostra prima i fattori contro, cioè i work package già aperti, quelli sulla stessa area e le domande senza risposta
 - **alla fine di un turno** scrivi all'umano una riga con l'esito. Riporta una domanda solo se richiede lui, con la tua raccomandazione, e indica la chat da riprendere se serve ragionare

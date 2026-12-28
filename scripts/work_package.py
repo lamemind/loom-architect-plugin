@@ -1,4 +1,4 @@
-"""A confirmed work package: a row of the open steps of a roadmap, with the requirements that it names.
+"""A confirmed work package: a row of the open work packages of a roadmap, with the requirements that it names.
 
 The row names a requirement as `<project>·R<n>`. An id without its project has the project of the id before it, or the
 one of the roadmap, and «da R<n> a R<m>» is a range, of which only the requirements that exist count.
@@ -11,8 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROADMAP_PATH = Path("architecture", "roadmap.md")
-OPEN_STEPS_HEADING = "## Passi aperti"
-OPEN_STEPS_ANCHOR = "passi-aperti"
+OPEN_PACKAGES_HEADING = "## Work package aperti"
+OPEN_PACKAGES_ANCHOR = "work-package-aperti"
 ARCHITECTURE_FOLDER = Path("architecture")
 REQUIREMENTS_FOLDER = ARCHITECTURE_FOLDER / "requirements"
 CHANGE_REQUESTS_FOLDER = ARCHITECTURE_FOLDER / "change-requests"
@@ -85,24 +85,24 @@ def requirement_rows(markdown_text: str) -> Iterator[TableRow]:
     return (row for row in table_rows(markdown_text) if re.fullmatch(r"R\d+", row.cells.get(ID_COLUMN, "")))
 
 
-def numbered_steps(roadmap_text: str) -> Iterator[tuple[str, dict[str, str]]]:
-    """The number of every open step, which its first cell begins with, and its cells."""
-    _, _, following_text = roadmap_text.partition(f"\n{OPEN_STEPS_HEADING}\n")
+def numbered_packages(roadmap_text: str) -> Iterator[tuple[str, dict[str, str]]]:
+    """The number of every open work package, which its first cell begins with, and its cells."""
+    _, _, following_text = roadmap_text.partition(f"\n{OPEN_PACKAGES_HEADING}\n")
     section_text = re.split(r"^## ", following_text, maxsplit=1, flags=re.M)[0]
     for row in table_rows(section_text):
         if first_number := re.match(r"\d+", next(iter(row.cells.values()), "")):
             yield first_number[0], row.cells
 
 
-def open_step_numbers(roadmap_text: str) -> list[str]:
-    return [step_number for step_number, _ in numbered_steps(roadmap_text)]
+def open_package_numbers(roadmap_text: str) -> list[str]:
+    return [package_number for package_number, _ in numbered_packages(roadmap_text)]
 
 
-def open_step(roadmap_text: str, step_number: str) -> dict[str, str]:
-    """The cells of the open step with this number."""
-    found_rows = [cells for found_number, cells in numbered_steps(roadmap_text) if found_number == step_number]
+def open_package(roadmap_text: str, package_number: str) -> dict[str, str]:
+    """The cells of the open work package with this number."""
+    found_rows = [cells for found_number, cells in numbered_packages(roadmap_text) if found_number == package_number]
     if len(found_rows) != 1:
-        raise InvalidWorkPackage(f"{len(found_rows)} open steps of the roadmap have the number {step_number}")
+        raise InvalidWorkPackage(f"{len(found_rows)} open work packages of the roadmap have the number {package_number}")
     return found_rows[0]
 
 
@@ -126,19 +126,19 @@ def named_requirements(row_text: str, roadmap_project: str) -> tuple[set[tuple[s
 
 
 def load_work_package(package_name: str, projects: dict[str, str]) -> WorkPackage:
-    """The work package `<project of the roadmap>/<number of the step>`; InvalidWorkPackage when it cannot be prepared."""
+    """The work package `<project of the roadmap>/<its number>`; InvalidWorkPackage when it cannot be prepared."""
     name_parts = PACKAGE_NAME.fullmatch(package_name)
     if name_parts is None:
-        raise InvalidWorkPackage("the name of a work package is <project of the roadmap>/<number of the step>")
-    roadmap_project, step_number = name_parts.groups()
+        raise InvalidWorkPackage("the name of a work package is <project of the roadmap>/<number of the work package>")
+    roadmap_project, package_number = name_parts.groups()
     if roadmap_project not in projects:
         raise InvalidWorkPackage(f"not in the registry: {roadmap_project}")
     roadmap_path = Path(projects[roadmap_project]).resolve() / ROADMAP_PATH
     try:
-        step_cells = open_step(roadmap_path.read_text(encoding="utf-8"), step_number)
+        package_cells = open_package(roadmap_path.read_text(encoding="utf-8"), package_number)
     except OSError as error:
         raise InvalidWorkPackage(f"the roadmap cannot be read: {error}") from None
-    row_text = "\n".join(f"- {column_name}: {cell_text}" for column_name, cell_text in step_cells.items())
+    row_text = "\n".join(f"- {column_name}: {cell_text}" for column_name, cell_text in package_cells.items())
     named_ids, ranged_ids = named_requirements(row_text, roadmap_project)
     if not named_ids:
         raise InvalidWorkPackage("the row names no requirement")

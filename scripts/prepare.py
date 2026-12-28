@@ -7,9 +7,9 @@ Usage:
                      [--shuttle-home <folder>] [--dry-run] <work package>
   prepare.py run     <the same options, without the last two> <work package>
 
-<work package> is `<project of the roadmap>/<number of the step>`: the roadmap is `architecture/roadmap.md` of that
-project. --projects is the registry, a JSON file with the key `projects`, id -> root. The other paths start from the root
-of the project that holds the requirements, where the job works:
+<work package> is `<project of the roadmap>/<number of the work package>`: the roadmap is `architecture/roadmap.md` of
+that project. --projects is the registry, a JSON file with the key `projects`, id -> root. The other paths start from the
+root of the project that holds the requirements, where the job works:
 --project-settings  the JSON file with the key `permissionMode`. The preparation needs `auto`, because in the other modes
                     the commands that write a task ask a permission, and nobody is there to give it
 --session-links     the file that says which conversation manages another one (preflights.py)
@@ -17,8 +17,8 @@ of the project that holds the requirements, where the job works:
 --preflight-launcher is the command that launches a preflight, whose interface preflights.py describes.
 
 `enqueue` writes one job in the lane `default` of the queue of the shuttle: --shuttle-home, or $LOOM_SHUTTLE_HOME. It
-refuses, with the reason, a row that is not an open step, a row without requirements or with requirements in several
-projects, a preparation that is already in the queue or running, and a project where the preparation cannot write.
+refuses, with the reason, a row that is not an open work package, a row without requirements or with requirements in
+several projects, a preparation that is already in the queue or running, and a project where the preparation cannot write.
 --dry-run checks the same things and writes nothing.
 
 `run` is the job:
@@ -297,7 +297,7 @@ def parse_arguments() -> argparse.Namespace:
     package_arguments.add_argument("--user-file", type=absolute_path, metavar="FILE",
                                    help="the model and the effort that the user chose for the activities")
     package_arguments.add_argument("package_name", metavar="work-package",
-                                   help="<project of the roadmap>/<number of the step>")
+                                   help="<project of the roadmap>/<number of the work package>")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     enqueue_parser = commands.add_parser("enqueue", parents=[package_arguments])

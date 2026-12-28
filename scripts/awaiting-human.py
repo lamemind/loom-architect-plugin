@@ -17,9 +17,10 @@ The output is `{"entries": [...], "unreadable": [...]}`. Every entry has these f
   question         what the human is asked: the question, the title of the object, the words of a Request, or the reason
                    in the kill switch. A draft waits for its approval
   recommendation   the one of the question, the outcome and the summary of a proposal, or the default of an open question
-  blocks           what stops until the human answers. For a draft and an open question, the open steps that name them
+  blocks           what stops until the human answers. For a draft and an open question, the open work
+                   packages that name them
   stops_work       true for the question of a task, a blocking change request, a draft or an open question that an open
-                   step names, and the kill switch
+                   work package names, and the kill switch
   moment           the moment of a proposal, as the triage wrote it
   waiting_since    an instant with its offset: the question, the last proposal, the date of the object, or the kill switch
   chat             the id of the chat to resume

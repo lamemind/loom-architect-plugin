@@ -85,15 +85,15 @@ Quando una condizione manca, o quando non sai chi ha scritto la regola, dichiara
 
 | Momento | Condizione |
 | --- | --- |
-| `now` | la change request blocca un lavoro, espone un dato o causa un danno che si ripete, oppure la soluzione cambia un oggetto di un passo aperto già avviato |
-| `before-launch` | la soluzione cambia un oggetto di un passo aperto non ancora avviato |
+| `now` | la change request blocca un lavoro, espone un dato o causa un danno che si ripete, oppure la soluzione cambia un oggetto di un work package aperto già avviato |
+| `before-launch` | la soluzione cambia un oggetto di un work package aperto non ancora avviato |
 | `next-work` | il tema ha un work package nella roadmap, oppure la soluzione cambia un oggetto di un work package in attesa |
 | `human-choice` | nessuna delle precedenti |
 
-Il primo messaggio elenca i temi ammessi, i file delle roadmap e i loro passi aperti. Per ogni passo leggi il record della roadmap, i requirement che il record nomina e le sue task:
+Il primo messaggio elenca i temi ammessi, i file delle roadmap e i loro work package aperti. Per ogni work package aperto leggi il record della roadmap, i requirement che il record nomina e le sue task:
 
-- **un passo è avviato** dalla sua prima task cominciata o conclusa. Un passo senza task non è avviato
-- **con `before-launch` nomini ogni passo** a cui la condizione si applica, nella forma `<progetto>/<numero>`, dove il progetto è quello della roadmap. Un work package in attesa non ha un numero, e non è un passo
+- **un work package è avviato** dalla sua prima task cominciata o conclusa. Un work package senza task non è avviato
+- **con `before-launch` nomini ogni work package aperto** a cui la condizione si applica, nella forma `<progetto>/<numero>`, dove il progetto è quello della roadmap. Un work package in attesa non ha un numero, e non viene nominato
 
 Il tema e il momento vengono scritti una volta sola, con la proposta. Non modificarli dopo, nemmeno quando la roadmap cambia o quando chiudi la change request.
 
@@ -124,7 +124,7 @@ Non cercare la delega: la confidenza, l'esito e le azioni riservate che dichiari
 | `confidence` | la confidenza |
 | `theme` | il tema |
 | `moment` | uno dei quattro momenti |
-| `open_steps` | i passi che `before-launch` nomina, oppure una lista vuota con ogni altro momento |
+| `open_packages` | i work package aperti che `before-launch` nomina, oppure una lista vuota con ogni altro momento |
 | `summary` | due frasi: che cosa cambia, e perché |
 | `solution` | i passi da eseguire, con i file da modificare, i comandi e le prove, senza le evidenze |
 | `new_texts` | i testi da scrivere, pronti da copiare: l'intero testo di un file nuovo, e il solo passaggio nuovo di un file che esiste già. Ogni testo sta in un blocco di codice dopo il path del suo file. Una stringa vuota quando non c'è niente da scrivere. Quando il testo contiene a sua volta un blocco di codice, il blocco esterno è delimitato da quattro backtick |
@@ -217,7 +217,7 @@ Le parole dell'umano sono fra «» e descrivono che cosa vuole, non come realizz
 - **la prima verifica** controlla se l'idea è già realizzata, oppure già compresa in un requirement, in un work package, in una Vision o in un'altra Request
 - **il tipo di caso, le azioni riservate e il field `has_other_facts` non esistono**, perché ogni esito aspetta la risposta dell'umano. Gli altri fatti trovati restano nel messaggio dell'esame
 - **il messaggio dell'esame comincia con il titolo `# Esame della Request`**
-- **l'oggetto contiene** `outcome`, `confidence`, `theme`, `moment`, `open_steps`, `summary`, `solution` e `new_texts`. Il tema, il momento e la confidenza seguono le stesse regole
+- **l'oggetto contiene** `outcome`, `confidence`, `theme`, `moment`, `open_packages`, `summary`, `solution` e `new_texts`. Il tema, il momento e la confidenza seguono le stesse regole
 - **la soluzione scrive soltanto oggetti di `architecture/`**, e non modifica il codice. Un oggetto che riguarda un altro progetto viene scritto in quel progetto
 - **i testi da scrivere non contengono la riga della Request**, che viene aggiornata da un comando
 

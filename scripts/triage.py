@@ -125,7 +125,7 @@ from job_queue import (  # noqa: E402
     DEFAULT_PERMISSION_MODE, PERMISSION_MODES, WrongUsage, absolute_path, check_shuttle_home, project_permission_mode,
     read_json_object, slug_text, unfinished_jobs, utc_stamp, write_job,
 )
-from theme_and_moment import known_open_steps, known_themes, open_steps_of_roadmaps, timing_refusal  # noqa: E402
+from theme_and_moment import known_open_packages, known_themes, open_packages_of_roadmaps, timing_refusal  # noqa: E402
 from triage_conversation import (  # noqa: E402
     TriageConversation, WorkRequestConversation, answer_conversation, output_schemas, solution_schemas, timing_schemas,
 )
@@ -379,11 +379,11 @@ def quoted_names(names: list[str]) -> str:
 
 
 def timing_lines(projects: dict[str, str]) -> str:
-    """The themes and the open steps that the contract refers to."""
-    step_lines = "".join(f"  - `{roadmap_path}`: {quoted_names(step_names)}\n"
-                         for roadmap_path, step_names in open_steps_of_roadmaps(projects).items())
+    """The themes and the open work packages that the contract refers to."""
+    package_lines = "".join(f"  - `{roadmap_path}`: {quoted_names(package_names)}\n"
+                            for roadmap_path, package_names in open_packages_of_roadmaps(projects).items())
     return (f"- temi ammessi: {quoted_names(known_themes(projects))}\n"
-            f"- roadmap del registro, con i passi aperti di ciascuna:\n{step_lines or NO_ROADMAP_LINE}")
+            f"- roadmap del registro, con i work package aperti di ciascuna:\n{package_lines or NO_ROADMAP_LINE}")
 
 
 def examined_text(request_file: RequestFile) -> str:
@@ -540,7 +540,7 @@ def open_conversation(
     return conversation_class(
         request_file.project_root, arguments.shared, readable_roots,
         arguments.delegation, f"triage · {request_file.request_slug}", judgment_schemas,
-        timing_schemas(known_themes(projects), known_open_steps(projects)),
+        timing_schemas(known_themes(projects), known_open_packages(projects)),
         activity_setting(TRIAGE_ACTIVITY, arguments.user_file))
 
 
