@@ -22,40 +22,41 @@ togaf: C220-Part4e §4.2.17 Request for Architecture Work
 - **scegli tu il progetto** che l'idea riguarda, oppure il progetto degli oggetti comuni quando i progetti sono più di uno o nel dubbio. Un'idea sul lavoro di un cliente resta nel progetto di quel cliente
 - **il numero** è il più alto già usato nel file più uno, e una riga non viene mai eliminata
 
-**Lo Stato ha cinque valori**, e l'umano conferma ogni esito:
+**Lo Stato ha cinque valori**, e l'umano risponde soltanto alla proposta di uno scarto:
 
 | Stato | Quando | Esito |
 | --- | --- | --- |
-| `open` | la Request aspetta una valutazione | vuoto |
-| `proposed` | il triage ha proposto un esito, che aspetta la risposta dell'umano | vuoto |
-| `taken` | l'umano ha confermato l'esito, e gli oggetti sono scritti | il link all'oggetto: il requirement, la Vision, la open question o l'ADR |
-| `closed` | l'umano ha usato il risultato per un lavoro vero | lo stesso link |
-| `discarded` | l'umano ha scartato l'idea | il motivo |
+| `open` | la Request aspetta di ricevere una Vision | vuoto |
+| `proposed` | un agente propone di scartare la Request, e la proposta aspetta la risposta dell'umano | il testo che la cella ha già |
+| `taken` | la Request appartiene a una Vision | il link alla Vision, e ciò che si aggiunge durante il lavoro |
+| `closed` | una Request piccola è stata consegnata, oppure l'umano ha usato il risultato delle altre per un lavoro vero | il testo che la cella ha già |
+| `discarded` | l'umano ha confermato lo scarto | il testo che la cella ha già, e il motivo |
 
-**Un'idea non diventa direttamente una task**: diventa un oggetto di `architecture/`, e la task nasce dalla preparazione del work package che lo realizza.
+**La cella Esito comincia con il link alla Vision, e lo conserva in ogni stato.** Ogni voce nuova viene aggiunta in fondo, separata da « · », e chi cambia lo stato non riscrive le voci precedenti. Una voce è il link a un requirement oppure un'action con la sua data, che può riportare anche la regola che la autorizza:
 
-**La proposta del triage su una Request è una sezione sotto la tabella**, che il comando del triage scrive insieme allo stato `proposed` e rimuove dopo la risposta dell'umano. Non scriverla e non modificarla a mano.
+```markdown
+| RQ1 | <AAAA-MM-GG> | «<le parole dell'umano>» | closed | [AV<n>](architecture-visions/AV<n>-<slug>.md) · [R<n>](requirements/<feature>.md#R<n>) · approve <AAAA-MM-GG>, <la regola> · delivered <AAAA-MM-GG> |
+```
+
+- **`discard rejected <AAAA-MM-GG>`** è l'action di uno scarto respinto: la Request torna `taken` nella sua Vision, e l'umano la vuole conservare. Uno scarto respinto senza una Vision torna `open`
+- **una riga conclusa prima di queste regole** conserva il proprio link, anche quando non porta a una Vision
+
+**Un'idea non diventa direttamente una task**: il triage la assegna a una Vision, chi progetta ne ricava un oggetto di `architecture/`, e la preparazione del work package che realizza l'oggetto crea la task.
+
+**La proposta di uno scarto è una sezione sotto la tabella**, che un comando scrive insieme allo stato `proposed` e rimuove dopo la risposta dell'umano. Non scriverla e non modificarla a mano.
 
 ```markdown
 ## RQ1
 
-**Esito**: `<absorb, requirement, vision, question, decision oppure discard>`
+**Esito**: `discard`
 
-**Tema**: `<progetto>/<feature>`, oppure `none`
+**Conversazione**: `<id della conversazione che propone lo scarto>`
 
-**Momento**: `<now, before-launch con i work package che nomina, next-work oppure human-choice>`
-
-**Confidenza**: <un numero da 0 a 1>
-
-**Conversazione**: `<id della conversazione di triage>`
-
-**Sintesi**: <che cosa cambia, e perché>
+**Sintesi**: <perché la Request non serve, oppure dove è già soddisfatta>
 
 **Soluzione**:
 
-<i passi da eseguire dopo la conferma>
-
-**Testi da scrivere**:
-
-<i testi pronti da copiare. La voce manca quando non c'è niente da scrivere>
+<il motivo, pronto da copiare nella cella Esito>
 ```
+
+Una sezione con un altro esito è una proposta scritta prima di queste regole: resta nel file come materiale per chi progetta la Vision.

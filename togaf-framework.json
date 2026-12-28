@@ -179,7 +179,7 @@
       "indexSummary": "le Request, cioè le idee che l'umano non esegue subito",
       "useWhen": "l'umano affida un'idea che non esegue subito, in ogni chat e senza valutarla",
       "avoidWhen": "l'umano chiede di eseguire subito il lavoro, oppure il fatto è emerso da un lavoro e non dall'umano, e allora è una change request",
-      "endsWhen": "l'umano usa il risultato per un lavoro vero, oppure scarta l'idea con un motivo. La riga resta nel file"
+      "endsWhen": "una Request piccola viene consegnata, l'umano usa il risultato delle altre per un lavoro vero, oppure conferma lo scarto con un motivo. La riga resta nel file"
     },
     {
       "typeId": "architecture-vision",
@@ -192,9 +192,9 @@
       "isEnabled": true,
       "objectPath": "architecture-visions/",
       "formatPath": "formats/architecture-vision.md",
-      "indexSummary": "target e valore di un cambiamento, in sintesi",
-      "useWhen": "la valutazione di una o più Request conclude che serve un cambiamento, e l'umano deve approvarne il risultato atteso prima che venga progettato",
-      "avoidWhen": "basta una decision, che è un ADR, oppure una task. L'identità del progetto si trova in `business-principles-goals-drivers.md`",
+      "indexSummary": "aree del prodotto: scopo, target e punti aperti",
+      "useWhen": "una Request riguarda un'area del prodotto che nessuna Vision descrive, oppure l'umano deve approvare il risultato atteso di un cambiamento prima che venga progettato",
+      "avoidWhen": "una Vision riguarda già la stessa area, e allora riceve la Request. Una decision presa da sola è un ADR. L'identità del progetto si trova in `business-principles-goals-drivers.md`",
       "endsWhen": "non finisce: a lavoro concluso riporta i link agli oggetti aggiornati"
     },
     {
@@ -566,11 +566,8 @@
   "transitions": [
     {"fromId": "human", "toId": "request-for-architecture-work", "whatHappens": "l'umano affida un'idea che non esegue subito, e l'agente ne scrive la riga senza chiedere una valutazione", "ruleSource": "regola di questo framework"},
     {"fromId": "change-request", "toId": "request-for-architecture-work", "whatHappens": "un cambiamento grande richiede un ciclo nuovo", "ruleSource": "C220-Part4e §4.2.17; C220-Part1e §12.3.7"},
-    {"fromId": "request-for-architecture-work", "toId": "architecture-vision", "whatHappens": "la valutazione conclude che serve un cambiamento da descrivere. Più Request possono avere la stessa Vision", "ruleSource": "C220-Part1e §3.5.1; regola di questo framework"},
-    {"fromId": "request-for-architecture-work", "toId": "open-question", "whatHappens": "la valutazione richiede una scelta fra alternative", "ruleSource": "regola di questo framework"},
-    {"fromId": "request-for-architecture-work", "toId": "architecture-decision", "whatHappens": "la valutazione conclude con una decision", "ruleSource": "regola di questo framework"},
-    {"fromId": "request-for-architecture-work", "toId": "architecture-requirements-repository", "whatHappens": "l'idea è piccola e non contiene una scelta, oppure corregge o completa un work package della roadmap", "ruleSource": "regola di questo framework"},
-    {"fromId": "request-for-architecture-work", "toId": "architecture-roadmap", "whatHappens": "l'idea completa un work package, e la sua riga nomina il requirement nuovo", "ruleSource": "regola di questo framework"},
+    {"fromId": "request-for-architecture-work", "toId": "architecture-vision", "whatHappens": "ogni Request entra in una Vision, che il triage sceglie o crea. Più Request possono avere la stessa Vision", "ruleSource": "C220-Part1e §3.5.1; regola di questo framework"},
+    {"fromId": "request-for-architecture-work", "toId": "architecture-requirements-repository", "whatHappens": "una Request piccola diventa un solo requirement, e non contiene una scelta aperta", "ruleSource": "regola di questo framework"},
     {"fromId": "business-principles-goals-drivers", "toId": "architecture-principle", "whatHappens": "i principle derivano dai principi e dagli obiettivi del progetto", "ruleSource": "C220-Part1e §2.3.4; C220-Part2e §2.2"},
     {"fromId": "business-principles-goals-drivers", "toId": "architecture-vision", "whatHappens": "gli obiettivi delimitano la Vision", "ruleSource": "C220-Part1e §3.3.3, §3.3.8"},
     {"fromId": "architecture-principle", "toId": "architecture-vision", "whatHappens": "i vincoli delimitano la Vision", "ruleSource": "C220-Part1e §3.3.3, §3.3.8"},
@@ -578,7 +575,9 @@
     {"fromId": "architecture-vision", "toId": "architecture-requirements-repository", "whatHappens": "la Vision contiene i primi requirement ad alto livello", "ruleSource": "C220-Part1e §13.5.2"},
     {"fromId": "architecture-vision", "toId": "business-capability", "whatHappens": "la Vision indica le capability mancanti", "ruleSource": "C220-Part1e §3.3.4, §9.3.9"},
     {"fromId": "architecture-vision", "toId": "architecture-definition-document", "whatHappens": "il documento sviluppa il quadro che la Vision riassume, e comincia dopo che l'umano l'ha approvata", "ruleSource": "C220-Part1e §3.4; C220-Part4e §4.2.8; regola di questo framework"},
-    {"fromId": "architecture-vision", "toId": "open-question", "whatHappens": "un punto non deciso diventa una open question, che la Vision cita", "ruleSource": "regola di questo framework"},
+    {"fromId": "architecture-vision", "toId": "open-question", "whatHappens": "una scelta che aspetta l'umano diventa una open question, che la Vision cita", "ruleSource": "regola di questo framework"},
+    {"fromId": "architecture-vision", "toId": "architecture-decision", "whatHappens": "la decision risponde a un punto della Vision", "ruleSource": "regola di questo framework"},
+    {"fromId": "architecture-vision", "toId": "architecture-roadmap", "whatHappens": "il lavoro che la Vision richiede diventa un record, che l'umano conferma", "ruleSource": "regola di questo framework"},
     {"fromId": "capability-assessment", "toId": "architecture-definition-document", "whatHappens": "i limiti dell'organizzazione orientano la target", "ruleSource": "C220-Part1e §3.3.4"},
     {"fromId": "stakeholder-map", "toId": "architecture-viewpoint", "whatHappens": "ogni concern richiede una view", "ruleSource": "C220-Part1e §3.3.2; C220-Part4e §3.2.2"},
     {"fromId": "architecture-viewpoint", "toId": "architecture-definition-document", "whatHappens": "il documento contiene le view dei viewpoint scelti", "ruleSource": "C220-Part1e §4.4"},
@@ -613,7 +612,7 @@
     {"fromId": "work", "toId": "architecture-artifact", "whatHappens": "il processo atteso è in uso, e il file passa a `state: baseline`", "ruleSource": "C220-Part1e §11.3.5, §11.4"},
     {"fromId": "work", "toId": "business-capability", "whatHappens": "l'increment consegnato passa a `in uso`", "ruleSource": "C220-Part1e §11.3.5, §11.4"},
     {"fromId": "work", "toId": "architecture-requirements-repository", "whatHappens": "il requirement risulta soddisfatto, con una prova", "ruleSource": "C220-Part4e §7.6.2"},
-    {"fromId": "work", "toId": "request-for-architecture-work", "whatHappens": "l'uso del risultato chiude la Request, insieme al record della roadmap", "ruleSource": "regola di questo framework"},
+    {"fromId": "work", "toId": "request-for-architecture-work", "whatHappens": "la consegna chiude una Request piccola, e l'uso del risultato chiude le altre, insieme al loro record della roadmap", "ruleSource": "regola di questo framework"},
     {"fromId": "outside-event", "toId": "change-request", "whatHappens": "una tecnologia o un'esigenza nuova richiede un cambiamento", "ruleSource": "C220-Part4e §4.2.11; C220-Part1e §12.5.1"},
     {"fromId": "change-request", "toId": "architecture-decision", "whatHappens": "la decisione viene registrata", "ruleSource": "C220-Part4e §7.5.2"},
     {"fromId": "change-request", "toId": "architecture-artifact", "whatHappens": "un cambiamento piccolo aggiorna il processo senza un ciclo nuovo", "ruleSource": "C220-Part1e §12.4"},
