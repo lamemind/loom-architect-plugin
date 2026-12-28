@@ -1,4 +1,4 @@
-"""A Request, i.e. a row of architecture/architecture-work-requests.md: the proposal of the triage and the answer.
+"""A Request, i.e. a row of architecture/architecture-work-requests.md: its Vision, and the answer to a proposal.
 
 The file holds every Request of the project, and other sessions add rows to it at any time. A command therefore reads
 and changes one row and its section `## RQ<n>`, and leaves the rest of the file as it finds it. The format is the one of
@@ -10,9 +10,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from change_request import (
-    LOCK_ATTEMPTS, InvalidRequest, RequestChanged, RequestFile, SolutionProposal, open_fences, section_text,
-)
+from change_request import RequestFile, open_fences
+from repository_file import LOCK_ATTEMPTS, InvalidRequest, RequestChanged
 
 WORK_REQUESTS_PATH = "architecture/architecture-work-requests.md"
 REQUEST_ADDRESS = re.compile(rf"^(?:(?:architecture/)?{re.escape(Path(WORK_REQUESTS_PATH).name)}#)?(RQ[1-9]\d*)$")
@@ -21,6 +20,7 @@ CELL_BORDER = re.compile(r"(?<!\\)\|")
 COLUMN_COUNT = 5  # Id, Data, Request, Stato, Esito
 OUTCOME_LABEL = re.compile(r"^\*\*Esito\*\*: `([a-z-]+)`", re.MULTILINE)
 DISCARD_OUTCOME = "discard"
+ENTRY_SEPARATOR = " · "
 CONCLUDED_STATUSES = ("taken", "closed", "discarded")
 ARCHITECTURE_FOLDER = Path(WORK_REQUESTS_PATH).parent
 OBJECT_ID = re.compile(r"[A-Z]+\d+(?=-)")
@@ -39,6 +39,10 @@ class RequestRow:
     @property
     def status(self) -> str:
         return self.raw_cells[3].strip()
+
+    @property
+    def outcome_text(self) -> str:
+        return self.raw_cells[4].strip()
 
     def changed_line(self, status: str, outcome_text: str) -> str:
         outcome_cell = f" {outcome_text} " if outcome_text else " "
@@ -72,13 +76,13 @@ def parse_row(line: str) -> RequestRow:
     return RequestRow(tuple(raw_cells))
 
 
-def section_bounds(file_text: str, request_id: str) -> tuple[int, int] | None:
-    """The first line of the section of the Request, and the one after its last."""
+def section_bounds(file_text: str, section_title: str) -> tuple[int, int] | None:
+    """The first line of a section, and the one after its last. The section of a Request has its id as title."""
     file_lines = file_text.split("\n")
     heading_indexes = [index for index, (line, fence) in enumerate(zip(file_lines, open_fences(file_lines)))
                        if line.startswith("## ") and not fence]
     for index, next_index in zip(heading_indexes, [*heading_indexes[1:], len(file_lines)]):
-        if file_lines[index].strip() == f"## {request_id}":
+        if file_lines[index].strip() == f"## {section_title}":
             return index, next_index
     return None
 
@@ -126,22 +130,6 @@ def object_link(project_root: Path, link_path: str) -> str:
         raise InvalidRequest(f"{file_name} does not contain {inner_id}")
     id_match = OBJECT_ID.match(object_path.name)
     return f"[{inner_id or (id_match[0] if id_match else object_path.stem)}]({link_path})"
-
-
-def proposal_section(request_id: str, proposal: SolutionProposal, session_id: str) -> str:
-    paragraphs = [
-        f"## {request_id}",
-        f"**Esito**: `{proposal.outcome}`",
-        f"**Tema**: `{proposal.timing.theme}`",
-        f"**Momento**: `{proposal.timing.moment_text}`",
-        f"**Confidenza**: {proposal.confidence:f}",
-        f"**Conversazione**: `{session_id}`",
-        f"**Sintesi**: {section_text(proposal.summary)}",
-        f"**Soluzione**:\n\n{section_text(proposal.solution)}",
-    ]
-    if proposal.new_texts.strip():
-        paragraphs.append(f"**Testi da scrivere**:\n\n{section_text(proposal.new_texts)}")
-    return "\n\n".join(paragraphs)
 # </editor-fold>
 
 
@@ -149,6 +137,7 @@ class WorkRequest(RequestFile):
     """A Request in the working tree of its project, as the triage has read it."""
 
     changing_part = "row"
+    expected_result = "a Vision"
 
     def __init__(self, project_root: Path, request_id: str):
         super().__init__(project_root, WORK_REQUESTS_PATH)
@@ -160,6 +149,10 @@ class WorkRequest(RequestFile):
     @property
     def request_row(self) -> str:
         return row_line(self.original_text, self.request_id)
+
+    @property
+    def request_words(self) -> str:
+        return parse_row(self.request_row).request_words
 
     @property
     def status(self) -> str:
@@ -214,6 +207,17 @@ class WorkRequest(RequestFile):
             return "its row is not committed yet"
         return ""
 
+    @property
+    def is_earlier_proposal(self) -> bool:
+        """Whether its proposal comes from before the Visions: only a proposal to discard still waits for the human."""
+        return self.status == "proposed" and self.proposed_outcome != DISCARD_OUTCOME
+
+    def unassignable_reason(self, with_earlier_proposal: bool) -> str:
+        """Why the Request cannot receive a Vision; empty when it can."""
+        if not with_earlier_proposal or self.status != "proposed":
+            return self.unavailable_reason()
+        return self.unavailable_reason("proposed") if self.is_earlier_proposal else "a proposal to discard it waits for the human"
+
     def refresh(self) -> None:
         """Takes in the other rows that changed since the Request was read.
 
@@ -229,10 +233,11 @@ class WorkRequest(RequestFile):
             time.sleep(1)
         raise InvalidRequest(f"{self.relative_path} has a change of another session that is not committed")
 
-    def proposed_text(self, proposal: SolutionProposal, session_id: str, failure_reason: str = "") -> str:
-        """The file with the proposal that waits for the human; nothing is applied without them, so nothing can fail."""
-        with_row = with_status(without_section(self.original_text, self.request_id), self.request_id, "proposed")
-        return f"{with_row.rstrip()}\n\n{proposal_section(self.request_id, proposal, session_id)}\n"
+    def assigned_text(self, vision_link: str) -> str:
+        """The file with the Request in its Vision, whose link comes before what the cell Esito already holds. The section
+        of an earlier proposal stays, for whoever designs the Vision."""
+        outcome_text = ENTRY_SEPARATOR.join(filter(None, (vision_link, parse_row(self.request_row).outcome_text)))
+        return with_status(self.original_text, self.request_id, "taken", outcome_text)
 
     def concluded_text(self, status: str, outcome_text: str) -> str:
         """The file with the answer of the human in the row, and without the proposal."""

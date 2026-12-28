@@ -1,12 +1,13 @@
 #!/usr/bin/env -S python3 -IB
-"""The triage of the change requests and of the Requests: one conversation for each, with a proposal in its file.
+"""The triage: a conversation proposes the solution of a change request, or assigns a Request to a Vision.
 
 Usage:
   triage.py enqueue --delegation <file> --projects <registry.json> --shared <folder>
-                    [--project-settings <path>] [--shuttle-home <folder>] [--work-requests] [--dry-run]
-                    (--project <id> (<request>... | --every-open) | --every-project)
+                    [--project-settings <path>] [--shuttle-home <folder>] [--dry-run]
+                    (--project <id> (<request>... | --every-open) | --every-project) [--work-requests]
+  triage.py enqueue <the same options> --earlier-proposals (--project <id> [<request>...] | --every-project)
   triage.py run --project <id> --delegation <file> --projects <registry.json> --shared <folder>
-                [--project-settings <path>] <request>
+                [--project-settings <path>] [--earlier-proposals] <request>
   triage.py answer --project <id> --projects <registry.json> --decision approve|reject [--permission-mode <mode>]
                    [--shuttle-home <folder>] <request>
   triage.py run-answer (--decision approve|reject | --decision delegate --delegation-row <row>)
@@ -30,7 +31,7 @@ named requests nothing is written when one of them cannot receive it. --every-op
 that can, and prints the open ones that it leaves out. --dry-run prints the list and writes nothing.
 
 --every-project does the same in every project of the registry, and is made to run again and again without the human.
-It also leaves out a request whose last triage ended without a proposal, for any reason, until a commit changes the
+It also leaves out a request whose last triage ended without a result, for any reason, until a commit changes the
 file: the same fault would come back at every run. The human enqueues such a request by naming it, or its project. A
 project that cannot be read is printed as `unreadable`, and does not stop the others.
 
@@ -79,16 +80,23 @@ of the human: the human answers from the detail of the request, and reads the ch
   proposal is `archive`, which needs no other change, and `leave` when the human decides not to intervene.
   With `approve` the outcome also carries the summary of the proposal, and nobody verifies the fact again
 
-A Request is a row of a file that every session shares, and the commands work on it as on a change request, except that:
+A Request is a row of a file that every session shares, and its triage gives it a Vision, without the human:
 - --every-open and --every-project leave the Requests out, unless --work-requests asks for them. A named Request needs
-  no option. --every-project examines again a Request whose triage ended without a proposal only when its words change:
-  the other rows, the status and the date of the commit do not count
-- `run` gives the conversation the row alone, writes the proposal in the section `## RQ<n>` of the same file, and always
-  leaves it to the human, whatever the delegation allows. `discarded` concerns a change of that row alone, and a commit
-  waits up to LOCK_ATTEMPTS seconds for a session that is adding another row
-- `record` is run by the conversation, in the project, when the human confirmed an outcome and its objects are written.
-  It writes in the row `taken` with the link, a path from `architecture/` that may end with `#` and the id of a
-  requirement, or `discarded` with the reason. `--reason-file -` reads the standard input
+  no option. --every-project assigns again a Request whose triage ended without a Vision only when its words change: the
+  other rows, the status and the date of the commit do not count
+- `run` gives a conversation without tools the words of the Request and the name and the purpose of every Vision of the
+  project (request_assignment.py). The conversation chooses one or names a new one. The command writes `taken` and the
+  link in the row, adds the Request to the Vision, or creates the Vision as a draft, and commits these files alone. The
+  last line is `assigned`, or `refused` when a hook refuses a new Vision after MAX_CORRECTIONS corrections
+- a Vision with a change of another session, which waits up to LOCK_ATTEMPTS seconds, or out of its format, stays as it
+  is: the row alone is written, and the output says why. When the Visions change during the choice, the choice is made
+  again with the new list. `discarded` concerns a change of the row of the Request alone
+- --earlier-proposals takes the Requests that an earlier version of this command left `proposed` with another outcome than
+  `discard`, also after a triage without a result. Their proposal stays in the file, for whoever designs the Vision. No
+  other command assigns them
+- `record` is run by a conversation of that version, in the project, when the human confirmed an outcome and its objects
+  are written. It writes in the row `taken` with the link, a path from `architecture/` that may end with `#` and the id
+  of a requirement, or `discarded` with the reason. `--reason-file -` reads the standard input
 - `close` accepts `leave` alone, which discards the Request, and refuses it when the proposal is already to discard it
 - `run-answer` prints `closed` when the row is concluded. It refuses the decision `delegate`
 
@@ -103,7 +111,7 @@ import json
 import os
 import signal
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
@@ -114,8 +122,8 @@ sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))  # -I leaves out the folder of 
 
 from activity_models import activity_setting, resumed_setting  # noqa: E402
 from change_request import (  # noqa: E402
-    ARCHIVE_OUTCOME, REQUESTS_FOLDER, InvalidRequest, RequestChanged, RequestFile, applied_text,
-    SolutionProposal, human_closed_text, proposal_outcome, proposal_summary,
+    ARCHIVE_OUTCOME, REQUESTS_FOLDER, Proposal, RequestFile, applied_text, human_closed_text, proposal_outcome,
+    proposal_summary,
 )
 from conversation import ConversationError  # noqa: E402
 from delegation import (  # noqa: E402
@@ -125,17 +133,16 @@ from job_queue import (  # noqa: E402
     DEFAULT_PERMISSION_MODE, PERMISSION_MODES, WrongUsage, absolute_path, check_shuttle_home, project_permission_mode,
     read_json_object, slug_text, unfinished_jobs, utc_stamp, write_job,
 )
+from repository_file import InvalidRequest, RequestChanged  # noqa: E402
+from request_assignment import RequestAssignment  # noqa: E402
 from theme_and_moment import known_open_packages, known_themes, open_packages_of_roadmaps, timing_refusal  # noqa: E402
-from triage_conversation import (  # noqa: E402
-    TriageConversation, WorkRequestConversation, answer_conversation, output_schemas, solution_schemas, timing_schemas,
-)
+from triage_conversation import TriageConversation, answer_conversation, output_schemas, timing_schemas  # noqa: E402
 from work_request import (  # noqa: E402
     DISCARD_OUTCOME, WORK_REQUESTS_PATH, WorkRequest, named_request_id, object_link, reason_cell, request_addresses,
 )
 
 CONTRACT_PATH = PLUGIN_ROOT / "triage" / "triage-contract.md"
 RESERVED_ACTIONS_HEADER = ["Id", "Azione o caso"]
-WORK_REQUEST_OUTCOMES_HEADER = ["Esito di una Request", "Quando", "Che cosa scrivi dopo la conferma"]
 TRIAGE_LANE = "triage"
 TRIAGE_ACTIVITY = "triage"
 TIMEOUT_SECONDS = 1800
@@ -187,11 +194,20 @@ def request_key(request_file: RequestFile) -> tuple[str, str]:
     return str(request_file.project_root), request_file.request_address
 
 
-def unavailable_reason(request_file: RequestFile, busy_keys: set[tuple[str, str]]) -> str:
+def triage_refusal(request_file: RequestFile, with_earlier_proposals: bool) -> str:
+    """Why the state of the request does not admit a triage; empty when it does."""
+    if isinstance(request_file, WorkRequest):
+        return request_file.unassignable_reason(with_earlier_proposals)
+    return "not a Request" if with_earlier_proposals else request_file.unavailable_reason()
+
+
+def unavailable_reason(
+    request_file: RequestFile, busy_keys: set[tuple[str, str]], with_earlier_proposals: bool = False
+) -> str:
     """Why the request cannot receive a triage now; empty when it can."""
     if request_key(request_file) in busy_keys:
         return "its triage is already in the queue or running"
-    return request_file.unavailable_reason()
+    return triage_refusal(request_file, with_earlier_proposals)
 
 
 def request_at(project_root: Path, request_path: str) -> RequestFile:
@@ -208,13 +224,13 @@ def named_request(project_root: Path, request_path: str) -> RequestFile:
 
 
 def named_requests(
-    project_root: Path, request_paths: list[str], busy_keys: set[tuple[str, str]]
+    project_root: Path, request_paths: list[str], busy_keys: set[tuple[str, str]], with_earlier_proposals: bool
 ) -> list[RequestFile]:
     """The requests that the human names, which must all be able to receive a triage."""
     request_files = {}
     for request_path in request_paths:
         request_file = named_request(project_root, request_path)
-        reason = unavailable_reason(request_file, busy_keys)
+        reason = unavailable_reason(request_file, busy_keys, with_earlier_proposals)
         if reason:
             raise WrongUsage(f"{request_file.request_address}: {reason}")
         request_files[request_file.request_address] = request_file
@@ -241,8 +257,8 @@ def fruitless_reason(request_file: RequestFile, last_triages: dict[tuple[str, st
     last_triage = last_triages.get(request_key(request_file))
     if last_triage is None or request_file.changed_since(last_triage.start_time):
         return ""
-    return (f"its triage {last_triage.run_id} ended without a proposal, and the {request_file.changing_part} has not "
-            "changed since")
+    return (f"its triage {last_triage.run_id} ended without {request_file.expected_result}, and the "
+            f"{request_file.changing_part} has not changed since")
 
 
 def change_request_paths(project_root: Path) -> list[str]:
@@ -259,15 +275,19 @@ def print_left_out(project_id: str, request_path: str, reason: str) -> None:
     print(f"  left out  {project_id}/{Path(request_path).name}: {reason}")
 
 
+def work_request_addresses(project_id: str, project_root: Path) -> list[str]:
+    """The Requests of the project; none, with the reason printed, when their file cannot be read."""
+    try:
+        return request_addresses(project_root)
+    except InvalidRequest as error:
+        print_left_out(project_id, WORK_REQUESTS_PATH, str(error))
+        return []
+
+
 def paths_to_examine(project_id: str, project_root: Path, with_work_requests: bool) -> list[str]:
     """The change requests of the project and, when they are wanted, its Requests."""
-    request_paths = change_request_paths(project_root)
-    if with_work_requests:
-        try:
-            request_paths += request_addresses(project_root)
-        except InvalidRequest as error:
-            print_left_out(project_id, WORK_REQUESTS_PATH, str(error))
-    return request_paths
+    return change_request_paths(project_root) + (
+        work_request_addresses(project_id, project_root) if with_work_requests else [])
 
 
 def every_open_request(
@@ -290,16 +310,35 @@ def every_open_request(
     return request_files
 
 
+def every_earlier_proposal(
+    project_id: str, project_root: Path, busy_keys: set[tuple[str, str]]
+) -> list[RequestFile]:
+    """The Requests whose proposal comes from before the Visions; the proposed ones that are left out are printed."""
+    os.listdir(project_root)  # a project without Requests is normal, and a missing project is not
+    request_files = []
+    for request_address in work_request_addresses(project_id, project_root):
+        try:
+            work_request = request_at(project_root, request_address)
+            if work_request.status != "proposed":
+                continue
+            reason = unavailable_reason(work_request, busy_keys, with_earlier_proposals=True)
+        except InvalidRequest as error:
+            reason = str(error)
+        if reason:
+            print_left_out(project_id, request_address, reason)
+        else:
+            request_files.append(work_request)
+    return request_files
+
+
 def every_project_request(
-    projects: dict[str, str], with_work_requests: bool, busy_keys: set[tuple[str, str]],
-    last_triages: dict[tuple[str, str], EndedTriage]
+    projects: dict[str, str], find_requests: Callable[[str, Path], list[RequestFile]]
 ) -> list[tuple[str, RequestFile]]:
     """The requests of every project, each with the id of its project; a project that cannot be read is printed."""
     found_requests = []
     for project_id, project_root in projects.items():
         try:
-            request_files = every_open_request(
-                project_id, Path(project_root).resolve(), with_work_requests, busy_keys, last_triages)
+            request_files = find_requests(project_id, Path(project_root).resolve())
         except OSError as error:
             print(f"  unreadable  {project_id}: {error}")
             continue
@@ -318,24 +357,42 @@ def project_root_of(arguments: argparse.Namespace) -> Path:
     return Path(projects[arguments.project_id]).resolve()
 
 
-def chosen_requests(arguments: argparse.Namespace) -> list[tuple[str, RequestFile]]:
-    """The requests that the arguments choose, each with the id of its project: the blocking ones come first."""
+def check_choice(arguments: argparse.Namespace) -> None:
+    """The arguments must choose the requests in one way alone."""
     if arguments.every_project == bool(arguments.project_id):
         raise WrongUsage("name a project with --project, or use --every-project")
+    if arguments.every_project and arguments.requests:
+        raise WrongUsage("--every-project takes neither a request nor --every-open")
+    if arguments.earlier_proposals:
+        if arguments.every_open or arguments.work_requests:
+            raise WrongUsage("--earlier-proposals takes neither --every-open nor --work-requests")
+        return
     if [bool(arguments.requests), arguments.every_open, arguments.every_project].count(True) != 1:
         raise WrongUsage("name the requests, or use --every-open" if arguments.project_id
                          else "--every-project takes neither a request nor --every-open")
+
+
+def chosen_requests(arguments: argparse.Namespace) -> list[tuple[str, RequestFile]]:
+    """The requests that the arguments choose, each with the id of its project: the blocking ones come first."""
+    check_choice(arguments)
     busy_keys = busy_requests(arguments.shuttle_home)
+    if arguments.earlier_proposals:
+        busy_keys |= busy_requests(arguments.shuttle_home, "run-answer")
+    # Whoever names a project asks for its triages again, also for the ones that ended without a result.
+    last_triages = ended_triages(arguments.shuttle_home) if arguments.every_project else {}
+
+    def find_requests(project_id: str, project_root: Path) -> list[RequestFile]:
+        if arguments.earlier_proposals:
+            return every_earlier_proposal(project_id, project_root, busy_keys)
+        return every_open_request(project_id, project_root, arguments.work_requests, busy_keys, last_triages)
+
     if arguments.every_project:
-        found_requests = every_project_request(
-            load_projects(arguments.projects), arguments.work_requests, busy_keys,
-            ended_triages(arguments.shuttle_home))
+        found_requests = every_project_request(load_projects(arguments.projects), find_requests)
     else:
         project_root = project_root_of(arguments)
-        # Whoever names a project asks for its triages again, also for the ones that ended without a proposal.
         request_files = (
-            every_open_request(arguments.project_id, project_root, arguments.work_requests, busy_keys, {})
-            if arguments.every_open else named_requests(project_root, arguments.requests, busy_keys))
+            named_requests(project_root, arguments.requests, busy_keys, arguments.earlier_proposals)
+            if arguments.requests else find_requests(arguments.project_id, project_root))
         found_requests = [(arguments.project_id, request_file) for request_file in request_files]
     return sorted(found_requests, key=lambda found_request: not found_request[1].is_blocking)
 
@@ -351,6 +408,7 @@ def triage_job(project_id: str, request_file: RequestFile, arguments: argparse.N
             "--projects", str(arguments.projects), "--shared", str(arguments.shared),
             *(["--user-file", str(arguments.user_file)] if arguments.user_file else []),
             *(["--project-settings", arguments.project_settings] if arguments.project_settings else []),
+            *(["--earlier-proposals"] if arguments.earlier_proposals else []),
             request_file.request_address,
         ],
         "label": f"triage · {project_id}/{request_file.request_slug}",
@@ -364,7 +422,7 @@ def enqueue_triages(arguments: argparse.Namespace) -> int:
     time_stamp = utc_stamp()
     for job_number, (project_id, request_file) in enumerate(found_requests, 1):
         request_name = Path(request_file.request_address).name
-        print(f"  {'blocking' if request_file.is_blocking else 'open':8}  {project_id}/{request_name}")
+        print(f"  {'blocking' if request_file.is_blocking else request_file.status:8}  {project_id}/{request_name}")
         if not arguments.dry_run:
             job_name = f"{time_stamp}-{job_number:03d}-triage-{slug_of(project_id, request_file)}"
             write_job(arguments.shuttle_home / "queue", job_name, triage_job(project_id, request_file, arguments))
@@ -386,38 +444,16 @@ def timing_lines(projects: dict[str, str]) -> str:
             f"- roadmap del registro, con i work package aperti di ciascuna:\n{package_lines or NO_ROADMAP_LINE}")
 
 
-def examined_text(request_file: RequestFile) -> str:
-    """The part of the first message about the object to examine: a Request is one row of its file."""
-    if isinstance(request_file, WorkRequest):
-        return f"<request>\n{request_file.request_row}\n</request>\n"
-    return f"<change-request>\n{request_file.original_text.strip()}\n</change-request>\n"
-
-
-def recording_lines(request_file: WorkRequest) -> str:
-    """The commands that the contract refers to, for the conversation that wrote the objects of a confirmed outcome."""
-    record_command = f"{Path(__file__).resolve()} record --status"
-    return (
-        "- comandi che aggiornano la riga dopo la risposta dell'umano, dalla cartella del progetto. Il link è un path "
-        "relativo a `architecture/`, e per un requirement finisce con il suo id, come `requirements/<feature>.md#R<n>`. "
-        "Se lo script non esiste più, la sua versione attuale è sotto l'`installPath` di loom-architect in "
-        "`~/.claude/plugins/installed_plugins.json`:\n\n"
-        f"```bash\n{record_command} taken --link <path> {request_file.request_address}\n\n"
-        f"{record_command} discarded --reason-file - {request_file.request_address} <<'EOF'\n<motivo>\nEOF\n```\n\n"
-    )
-
-
 def first_message(
     contract_text: str, case_types_section: str, request_file: RequestFile, projects: dict[str, str],
     arguments: argparse.Namespace
 ) -> str:
-    is_work_request = isinstance(request_file, WorkRequest)
-    opening_text = ("# La Request" if is_work_request else f"{case_types_section}\n\n---\n\n# La change request")
     project_lines = "".join(f"  - `{project_id}`: `{project_root}`\n" for project_id, project_root in projects.items()
                             if project_id != arguments.project_id)
     return (
-        f"{contract_text.strip()}\n\n---\n\n{opening_text}\n\n"
+        f"{contract_text.strip()}\n\n---\n\n{case_types_section}\n\n---\n\n# La change request\n\n"
         f"- progetto: `{arguments.project_id}`, nella cartella corrente\n"
-        f"- file: `{request_file.request_address}`\n"
+        f"- file: `{request_file.relative_path}`\n"
         f"- cartella `architecture/` degli oggetti comuni a più progetti: `{arguments.shared}`\n"
         f"- regole e formati degli oggetti di `architecture/`: `{PLUGIN_ROOT}/skills/write-object/SKILL.md`, e un file "
         f"per ogni tipo in `{PLUGIN_ROOT}/formats/`\n"
@@ -426,16 +462,12 @@ def first_message(
         f"- permessi della prima fase: passano i comandi che leggono i file, e i comandi di git che leggono la storia "
         f"del progetto corrente. Vengono negati i comandi di git su un altro progetto, come `git -C`, i cicli della "
         f"shell e ogni redirezione verso un file\n\n"
-        f"{recording_lines(request_file) if is_work_request else ''}"
-        f"{examined_text(request_file)}"
+        f"<change-request>\n{request_file.original_text.strip()}\n</change-request>\n"
     )
 
 
-def allowing_row(proposal: SolutionProposal, request_file: RequestFile, arguments: argparse.Namespace) -> str:
+def allowing_row(proposal: Proposal, request_file: RequestFile, arguments: argparse.Namespace) -> str:
     """The row of the delegation that lets the triage apply the proposal; empty, with the reason printed, otherwise."""
-    if isinstance(request_file, WorkRequest):
-        print("not delegated: a Request always waits for the human")
-        return ""
     try:
         delegation = load_delegation(arguments.delegation, set(load_projects(arguments.projects)))
     except InvalidDelegation as error:
@@ -449,8 +481,8 @@ def allowing_row(proposal: SolutionProposal, request_file: RequestFile, argument
 
 
 def confirm_timing(
-    conversation: TriageConversation, proposal: SolutionProposal, projects: dict[str, str]
-) -> SolutionProposal:
+    conversation: TriageConversation, proposal: Proposal, projects: dict[str, str]
+) -> Proposal:
     """The proposal with a theme and a moment that the files confirm, also when they changed during the examination."""
     for remaining_corrections in range(MAX_CORRECTIONS, -1, -1):
         refusal_text = timing_refusal(proposal.timing, projects)
@@ -463,7 +495,7 @@ def confirm_timing(
 
 
 def settle_request(
-    request_file: RequestFile, conversation: TriageConversation, proposal: SolutionProposal, delegation_row: str,
+    request_file: RequestFile, conversation: TriageConversation, proposal: Proposal, delegation_row: str,
     delegation_name: str
 ) -> str:
     """Writes the proposal in the file, or closes the request when the delegation allows to archive it; returns the
@@ -526,35 +558,37 @@ def open_conversation(
     request_file: RequestFile, contract_text: str, case_types: Sequence[str], projects: dict[str, str],
     arguments: argparse.Namespace
 ) -> TriageConversation:
-    """The conversation, not started yet, with the outcomes that the contract admits for the object to examine."""
-    contract_lines = contract_text.splitlines()
-    if isinstance(request_file, WorkRequest):
-        conversation_class = WorkRequestConversation
-        judgment_schemas = solution_schemas([
-            outcome for outcome, *_ in read_table(contract_lines, WORK_REQUEST_OUTCOMES_HEADER)])
-    else:
-        conversation_class = TriageConversation
-        reserved_actions = [action_id for action_id, _ in read_table(contract_lines, RESERVED_ACTIONS_HEADER)]
-        judgment_schemas = output_schemas(case_types, KNOWN_OUTCOMES, reserved_actions)
+    """The conversation, not started yet, with the values that the contract admits."""
+    reserved_actions = [action_id for action_id, _ in read_table(contract_text.splitlines(), RESERVED_ACTIONS_HEADER)]
     readable_roots = [*(Path(root).resolve() for root in projects.values()), PLUGIN_ROOT]
-    return conversation_class(
+    return TriageConversation(
         request_file.project_root, arguments.shared, readable_roots,
-        arguments.delegation, f"triage · {request_file.request_slug}", judgment_schemas,
+        arguments.delegation, f"triage · {request_file.request_slug}",
+        output_schemas(case_types, KNOWN_OUTCOMES, reserved_actions),
         timing_schemas(known_themes(projects), known_open_packages(projects)),
         activity_setting(TRIAGE_ACTIVITY, arguments.user_file))
 
 
-def run_triage(arguments: argparse.Namespace) -> int:
-    run_folder = os.environ.get("LOOM_SHUTTLE_RUN_DIR")
-    if not run_folder:
-        raise WrongUsage("run is a job of the shuttle: write it with enqueue")
+def write_spent_tokens(run_folder: str, spent_tokens: int) -> None:
+    if spent_tokens:  # without the file the number is unknown, and not zero
+        Path(run_folder, "tokens.txt").write_text(f"{spent_tokens}\n", encoding="utf-8")
+
+
+def run_assignment(work_request: WorkRequest, run_folder: str, arguments: argparse.Namespace) -> str:
+    """Assigns the Request to a Vision, and returns the last line of the output."""
+    assignment = RequestAssignment(work_request, activity_setting(TRIAGE_ACTIVITY, arguments.user_file))
+    try:
+        if not assignment.assign():
+            return f"refused  {arguments.request}"
+        return f"assigned  {arguments.request}  {push_result(work_request)}"
+    finally:
+        write_spent_tokens(run_folder, assignment.spent_tokens)
+
+
+def run_examination(request_file: RequestFile, run_folder: str, arguments: argparse.Namespace) -> str:
+    """Examines the change request and writes its proposal, or closes it, and returns the last line of the output."""
     case_types, case_types_section = load_case_types(arguments.delegation)
     contract_text = CONTRACT_PATH.read_text(encoding="utf-8")
-    request_file = request_at(Path.cwd(), arguments.request)
-    reason = request_file.unavailable_reason()
-    if reason:
-        print(f"skipped  {arguments.request}: {reason}")
-        return 0
     projects = load_projects(arguments.projects)
     conversation = open_conversation(request_file, contract_text, case_types, projects, arguments)
     print(f"conversation {conversation.session_id}  {conversation.setting.model} {conversation.setting.effort}")
@@ -569,13 +603,25 @@ def run_triage(arguments: argparse.Namespace) -> int:
             shuttle_home = Path(run_folder).resolve().parent.parent  # the folder of a job is <home>/runs/<id>
             if enqueue_execution(request_file, delegation_row, shuttle_home, arguments):
                 outcome = "delegated"
-        final_line = f"{outcome}  {arguments.request}{push_outcome}"
-    except RequestChanged:
-        final_line = f"discarded  {arguments.request}"
+        return f"{outcome}  {arguments.request}{push_outcome}"
     finally:
-        if conversation.spent_tokens:  # without the file the number is unknown, and not zero
-            Path(run_folder, "tokens.txt").write_text(f"{conversation.spent_tokens}\n", encoding="utf-8")
-    print(final_line)
+        write_spent_tokens(run_folder, conversation.spent_tokens)
+
+
+def run_triage(arguments: argparse.Namespace) -> int:
+    run_folder = os.environ.get("LOOM_SHUTTLE_RUN_DIR")
+    if not run_folder:
+        raise WrongUsage("run is a job of the shuttle: write it with enqueue")
+    request_file = request_at(Path.cwd(), arguments.request)
+    reason = triage_refusal(request_file, arguments.earlier_proposals)
+    if reason:
+        print(f"skipped  {arguments.request}: {reason}")
+        return 0
+    run_request = run_assignment if isinstance(request_file, WorkRequest) else run_examination
+    try:
+        print(run_request(request_file, run_folder, arguments))
+    except RequestChanged:
+        print(f"discarded  {arguments.request}")
     return 0
 # </editor-fold>
 
@@ -720,6 +766,8 @@ def parse_arguments() -> argparse.Namespace:
     triage_arguments.add_argument("--shared", type=absolute_path, required=True, metavar="FOLDER")
     triage_arguments.add_argument("--user-file", type=absolute_path, metavar="FILE",
                                   help="the model and the effort that the user chose for the activities")
+    triage_arguments.add_argument("--earlier-proposals", action="store_true",
+                                  help="the Requests with a proposal from before the Visions, except the discards")
     triage_arguments.add_argument("--project-settings", metavar="PATH",
                                   help="the JSON file with the key permissionMode, from the root of a project")
     queue_arguments = argparse.ArgumentParser(add_help=False)

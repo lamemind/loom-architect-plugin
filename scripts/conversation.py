@@ -78,6 +78,8 @@ def reading_options(project_root: Path, shared_folder: Path, readable_roots: Ite
 class Conversation:
     """Its id is chosen here, for the human who resumes it."""
 
+    turn_environment = MEMORY_OF_FOLDERS
+
     def __init__(self, project_root: Path, title: str, setting: ModelSetting, permission_options: Sequence[str]):
         self.session_id = str(uuid.uuid4())
         self.setting = setting
@@ -91,7 +93,7 @@ class Conversation:
         session_option = "--resume" if self.is_started else "--session-id"
         self.is_started = True
         command = ["claude", "-p", session_option, self.session_id, *self.shared_options, *turn_options]
-        turn = run_turn(command, message_text, self.project_root, {**os.environ, **MEMORY_OF_FOLDERS})
+        turn = run_turn(command, message_text, self.project_root, {**os.environ, **self.turn_environment})
         self.spent_tokens += turn.spent_tokens
         return turn.checked_result()
 
