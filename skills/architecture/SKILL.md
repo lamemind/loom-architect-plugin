@@ -17,7 +17,7 @@ $ARGUMENTS
 
 - **la direttiva comprende** l'`architecture/` di questo progetto e quella di ogni altro progetto del registro che il tema tocca. Ogni oggetto viene scritto nel progetto che riguarda, e un oggetto su più progetti nel progetto degli oggetti comuni
 - **la direttiva non comprende il prodotto**: questa chat descrive il cambiamento, e non ne modifica il codice. Il lavoro viene eseguito dopo, a partire dai work package
-- **quattro scelte restano all'umano**: l'approvazione di un testo `draft`, ogni riga della roadmap, l'esito di una Request e la risposta a una open question. Proponi la scelta con una raccomandazione, e scrivila quando l'umano ha risposto
+- **quattro scelte restano all'umano**: l'approvazione di un testo `draft`, ogni record della roadmap, l'esito di una Request e la risposta a una open question. Proponi la scelta con una raccomandazione, e scrivila quando l'umano ha risposto
 
 Se il tema è vuoto e la chat non ne contiene già uno, chiedi all'umano su che cosa vuole lavorare. Se la dichiarazione arriva a metà della chat, il tema e le decision già prese in chat restano validi: scrivi subito gli oggetti che aspettavano la direttiva.
 
@@ -30,7 +30,7 @@ Se il tema è vuoto e la chat non ne contiene già uno, chiedi all'umano su che 
 3. **Descrivi com'è oggi** la sola parte che cambia. Una descrizione dell'intero sistema ripeterebbe il codice
 4. **Descrivi come sarà**, in un requirement, in un processo di `landscape/` o in una capability, e la distanza da oggi. Un cambiamento con una Vision raccoglie le due descrizioni e la distanza nel Definition Document
 5. **Registra ogni decision** in un ADR, con le alternative scartate e il motivo. Un punto non deciso diventa una open question
-6. **Proponi i work package**, cioè le righe della roadmap. Per ognuno mostra prima i fattori contro: i passi già aperti, quelli sulla stessa area e le domande senza risposta. L'umano conferma ogni riga, e dopo la conferma chiedi se preparare subito il work package (§La preparazione di un work package confermato)
+6. **Proponi i work package**, cioè i record della roadmap. Per ognuno mostra prima i fattori contro: i passi già aperti, quelli sulla stessa area e le domande senza risposta. L'umano conferma ogni record, e dopo la conferma chiedi se preparare subito il work package (§La preparazione di un work package confermato)
 
 Le fasi non sono turni: quando una risposta dell'umano cambia un oggetto già scritto, correggi l'oggetto. Committa un gruppo di oggetti legati appena è completo, come prescrive `write-object`.
 

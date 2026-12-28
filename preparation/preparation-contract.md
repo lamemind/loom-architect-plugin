@@ -8,7 +8,7 @@ Nel primo messaggio ricevi il progetto della roadmap, il numero d'ordine e il te
 
 - **nessuno legge la chat mentre lavori.** Non porre domande e non usare `AskUserQuestion`: ciò che manca viene riportato nell'output della fase
 - **in `architecture/` scrivi soltanto due cose**: la cella Task dei requirement del work package, e le change request della seconda fase. La conferma della riga vale come direttiva per quella sola cella. Un errore che trovi in un oggetto non viene corretto
-- **non modifichi la riga della roadmap**, nemmeno la sua cella Task
+- **non modifichi il record della roadmap**, nemmeno la sua cella Task
 - **non modifichi il prodotto**, cioè il codice, i test, la configurazione e la doc
 - **non avvii preflight e run**, e non rispondi alle domande di un preflight
 - **non affidi lavoro ad altri agenti**

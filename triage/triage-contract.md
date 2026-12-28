@@ -90,7 +90,7 @@ Quando una condizione manca, o quando non sai chi ha scritto la regola, dichiara
 | `next-work` | il tema ha un work package nella roadmap, oppure la soluzione cambia un oggetto di un work package in attesa |
 | `human-choice` | nessuna delle precedenti |
 
-Il primo messaggio elenca i temi ammessi, i file delle roadmap e i loro passi aperti. Per ogni passo leggi la riga della roadmap, i requirement che la riga nomina e le sue task:
+Il primo messaggio elenca i temi ammessi, i file delle roadmap e i loro passi aperti. Per ogni passo leggi il record della roadmap, i requirement che il record nomina e le sue task:
 
 - **un passo è avviato** dalla sua prima task cominciata o conclusa. Un passo senza task non è avviato
 - **con `before-launch` nomini ogni passo** a cui la condizione si applica, nella forma `<progetto>/<numero>`, dove il progetto è quello della roadmap. Un work package in attesa non ha un numero, e non è un passo
@@ -195,7 +195,7 @@ Le parole dell'umano sono fra «» e descrivono che cosa vuole, non come realizz
 
 | Esito di una Request | Quando | Che cosa scrivi dopo la conferma |
 | --- | --- | --- |
-| `absorb` | corregge o completa un work package della roadmap | i requirement di quel work package, e la sua riga della roadmap quando il requirement è nuovo |
+| `absorb` | corregge o completa un work package della roadmap | i requirement di quel work package, e il suo record della roadmap quando il requirement è nuovo |
 | `requirement` | è piccola, e non contiene una scelta | un requirement `non soddisfatto`, che cita la Request nella colonna Fonte e non richiede un ADR |
 | `vision` | cambia più oggetti | una Vision `draft`, che l'umano approva in una chat di architettura |
 | `question` | contiene una scelta fra alternative | una open question |
@@ -205,7 +205,7 @@ Le parole dell'umano sono fra «» e descrivono che cosa vuole, non come realizz
 **Nessun esito crea una task.** Un'idea diventa prima un oggetto di `architecture/`, e la task nasce dalla preparazione del work package che lo realizza. Una Request che chiede un lavoro piccolo ha quindi l'esito `requirement`, oppure `absorb` quando il lavoro appartiene a un work package della roadmap.
 
 - **quando più condizioni sono vere**, il messaggio dell'esame nomina gli altri esiti possibili e il motivo per cui li hai scartati
-- **`absorb` con un requirement nuovo** mostra nei testi da scrivere anche la riga della roadmap modificata, con l'id del requirement. La conferma dell'umano comprende quella riga. Se il work package è già preparato, cioè ha già le sue task, la sintesi dichiara che nessuna task copre il requirement nuovo
+- **`absorb` con un requirement nuovo** mostra nei testi da scrivere anche il record della roadmap modificato, con l'id del requirement. La conferma dell'umano comprende quel record. Se il work package è già preparato, cioè ha già le sue task, la sintesi dichiara che nessuna task copre il requirement nuovo
 - **`absorb` che modifica un requirement esistente** comprende l'ADR della modifica, come prescrivono le regole comuni degli oggetti
 - **`vision`** scrive la Request nel field `requests`. La conferma della proposta non approva la Vision, che resta `draft`
 - **`question`** scrive nella open question le alternative e il default, con la tua raccomandazione

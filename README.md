@@ -115,7 +115,7 @@ Exit code: **0** elenco stampato, anche incompleto · **1** registro illeggibile
 
 - **`preparation/preflight-note.md`** è la nota che ogni preflight riceve in coda al proprio comando: nessuno legge la chat mentre lavora, e il testo finale comincia con la riga che fa comparire la chat fra quelle che aspettano l'umano
 
-La conferma di una riga della roadmap vale come direttiva a compilare la sola cella Task dei suoi requirement.
+La conferma di un record della roadmap vale come direttiva a compilare la sola cella Task dei suoi requirement.
 
 **L'umano avvia ogni preparazione.** Alla conferma di una riga la skill `architecture` verifica con `--dry-run` che il work package si possa preparare, chiede se prepararlo subito, e accoda il job soltanto dopo il sì. Una riga rimandata si prepara più tardi con lo stesso comando:
 

@@ -206,7 +206,7 @@
       "typeDefinition": "l'accordo su scope, approccio e piano di un lavoro di architettura",
       "togafSource": "C220-Part4e §4.2.20",
       "isEnabled": false,
-      "insteadUse": "la riga della roadmap, con il budget, il margine e la conferma dell'umano"
+      "insteadUse": "il record della roadmap, con il budget, il margine e la conferma dell'umano"
     },
     {
       "typeId": "capability-assessment",
@@ -359,7 +359,7 @@
       "togafSource": "C220-Part0e §4.89",
       "isEnabled": false,
       "partOf": "architecture-roadmap",
-      "insteadUse": "una riga della roadmap, che riporta gli id delle proprie task"
+      "insteadUse": "un record della roadmap, che riporta gli id delle proprie task"
     },
     {
       "typeId": "transition-architecture",
@@ -459,7 +459,7 @@
       "togafSource": "C220-Part4e §4.2.2",
       "isEnabled": false,
       "partOf": "architecture-roadmap",
-      "insteadUse": "il puntatore con cui il task file indica la riga della roadmap"
+      "insteadUse": "il puntatore con cui il task file indica il record della roadmap"
     },
     {
       "typeId": "compliance-assessment",
@@ -613,7 +613,7 @@
     {"fromId": "work", "toId": "architecture-artifact", "whatHappens": "il processo atteso è in uso, e il file passa a `state: baseline`", "ruleSource": "C220-Part1e §11.3.5, §11.4"},
     {"fromId": "work", "toId": "business-capability", "whatHappens": "l'increment consegnato passa a `in uso`", "ruleSource": "C220-Part1e §11.3.5, §11.4"},
     {"fromId": "work", "toId": "architecture-requirements-repository", "whatHappens": "il requirement risulta soddisfatto, con una prova", "ruleSource": "C220-Part4e §7.6.2"},
-    {"fromId": "work", "toId": "request-for-architecture-work", "whatHappens": "l'uso del risultato chiude la Request, insieme alla riga della roadmap", "ruleSource": "regola di questo framework"},
+    {"fromId": "work", "toId": "request-for-architecture-work", "whatHappens": "l'uso del risultato chiude la Request, insieme al record della roadmap", "ruleSource": "regola di questo framework"},
     {"fromId": "outside-event", "toId": "change-request", "whatHappens": "una tecnologia o un'esigenza nuova richiede un cambiamento", "ruleSource": "C220-Part4e §4.2.11; C220-Part1e §12.5.1"},
     {"fromId": "change-request", "toId": "architecture-decision", "whatHappens": "la decisione viene registrata", "ruleSource": "C220-Part4e §7.5.2"},
     {"fromId": "change-request", "toId": "architecture-artifact", "whatHappens": "un cambiamento piccolo aggiorna il processo senza un ciclo nuovo", "ruleSource": "C220-Part1e §12.4"},

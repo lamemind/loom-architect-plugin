@@ -24,7 +24,7 @@ togaf: C220-Part4e §4.2.3 Architecture Definition Document
 
 | Che cosa manca | Oggi | Atteso | Work package |
 | --- | --- | --- | --- |
-| <la differenza> | <com'è> | <come sarà> | <la riga della roadmap, oppure vuoto> |
+| <la differenza> | <com'è> | <come sarà> | <il record della roadmap, oppure vuoto> |
 ```
 
 - **Oggi** è la baseline della sola parte che cambia. Una descrizione dell'intero sistema ripeterebbe il codice
