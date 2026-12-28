@@ -6,11 +6,15 @@ the section was written before the points existed, and follows its own rules.
 
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 from delegation import InvalidDelegation, read_table
 from project_files import FileReader, Project, front_matter, section_lines
 
 VISIONS_FOLDER = "architecture/architecture-visions"
+PAGES_FOLDER = "architecture/views"
+PAGE_SUFFIX = ".html"
+VISION_NUMBER = re.compile(r"^AV\d+-")
 POINTS_TITLE = "I punti"
 POINTS_HEADING = re.compile(rf"^## {POINTS_TITLE}\s*$", re.MULTILINE)
 POINT_COLUMNS = ["Punto", "Oggetto", "Serve a", "Coperto da"]
@@ -38,6 +42,18 @@ class OpenPoint:
 
 def has_points_section(file_text: str) -> bool:
     return bool(POINTS_HEADING.search(file_text))
+
+
+def lacks_page_to_approve(loom_project: Project, file_path: Path, file_text: str, file_reader: FileReader) -> bool:
+    """Whether a file is a Vision with its points and without the page on which the human approves it.
+
+    Such a Vision in draft waits for whoever designs it, and not for the human. The page is an .html file in the folder
+    with the slug of the Vision.
+    """
+    if file_path.parent != loom_project.root_path / VISIONS_FOLDER or not has_points_section(file_text):
+        return False
+    pages_folder = loom_project.root_path / PAGES_FOLDER / VISION_NUMBER.sub("", file_path.stem)
+    return not any(file_name.endswith(PAGE_SUFFIX) for file_name in file_reader.names_in(pages_folder))
 
 
 def point_rows(file_text: str) -> list[list[str]]:

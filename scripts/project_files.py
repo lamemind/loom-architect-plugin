@@ -58,6 +58,16 @@ class FileReader:
         ]
         return sorted(found_paths)
 
+    def names_in(self, folder_path: Path) -> list[str]:
+        """The names of what a folder holds; none when it does not exist, or when it cannot be read."""
+        try:
+            return os.listdir(folder_path)
+        except (FileNotFoundError, NotADirectoryError):
+            return []
+        except OSError as error:
+            self.report_folder(error)
+            return []
+
     def report_folder(self, error: OSError) -> None:
         self.report(error.filename, error)
 

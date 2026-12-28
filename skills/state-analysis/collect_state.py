@@ -26,8 +26,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 from project_files import (  # noqa: E402
-    Project, find_registry, first_heading, front_matter, load_projects, read_text, section_lines,
+    FileReader, Project, find_registry, first_heading, front_matter, load_projects, read_text, section_lines,
 )
+from vision_points import lacks_page_to_approve  # noqa: E402
 
 WAITING_STATUSES = {"open", "proposed"}
 OPEN_REQUIREMENT_STATES = ("non soddisfatto", "in parte", "rinviato")
@@ -215,8 +216,13 @@ def unexamined_change_requests(loom_project: Project) -> list[tuple[Path, str, d
 
 
 def draft_count(loom_project: Project) -> int:
-    file_paths = loom_project.architecture_files("**/*.md")
-    return sum(front_matter(read_text(file_path)).get("status") == "draft" for file_path in file_paths)
+    """The drafts that wait for the human, which are those of scripts/awaiting-human.py."""
+    file_texts = {file_path: read_text(file_path) for file_path in loom_project.architecture_files("**/*.md")}
+    return sum(
+        front_matter(file_text).get("status") == "draft"
+        and not lacks_page_to_approve(loom_project, file_path, file_text, FileReader())
+        for file_path, file_text in file_texts.items()
+    )
 
 
 def work_requests(loom_project: Project) -> list[tuple[str, str, str, str]]:

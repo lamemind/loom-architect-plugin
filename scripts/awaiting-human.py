@@ -27,7 +27,8 @@ The output is `{"entries": [...], "unreadable": [...]}`. Every entry has these f
 
 An entry is left out while its answer is in the queue or running, while its chat, or the one that manages the chat of a
 question, is in a turn, and when a question waits for a blocking change request that is itself in the list
-(awaiting_exclusions.py).
+(awaiting_exclusions.py). A Vision in draft with the section `## I punti` is left out until the folder
+architecture/views/<slug>/ holds its page, an .html file: before that the human has nothing to approve.
 
 The order is: what stops a work, then the moment `now`, then `before-launch`, then the rest, and in each group the entry
 that has waited longest comes first.

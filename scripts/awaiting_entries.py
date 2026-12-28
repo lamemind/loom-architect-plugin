@@ -16,6 +16,7 @@ from change_request import (
 )
 from project_files import FileReader, Project, first_heading, front_matter, section_lines
 from theme_and_moment import MOMENT_FIELD
+from vision_points import lacks_page_to_approve
 from work_request import (
     CONCLUDED_STATUSES, OUTCOME_LABEL, SESSION_LABEL, WORK_REQUESTS_PATH, parse_row, request_ids, request_section, row_line,
 )
@@ -161,7 +162,7 @@ def draft_entry(base_entry: AwaitingEntry, fields: dict[str, str]) -> AwaitingEn
 
 
 def object_entries(loom_project: Project, file_reader: FileReader) -> list[AwaitingEntry]:
-    """The proposals on the change requests, the open questions and the drafts of every type."""
+    """The proposals on the change requests, the open questions and the drafts of every type that the human can approve."""
     found_entries = []
     for file_path in file_reader.markdown_files(loom_project.root_path / ARCHITECTURE_FOLDER):
         file_text = file_reader.read(file_path)
@@ -178,7 +179,8 @@ def object_entries(loom_project: Project, file_reader: FileReader) -> list[Await
             object_id=fields.get("id") or file_path.stem, question=first_heading(file_text))
         match parent_folder, fields.get("status"):
             case _, "draft":
-                found_entries.append(draft_entry(base_entry, fields))
+                if not lacks_page_to_approve(loom_project, file_path, file_text, file_reader):
+                    found_entries.append(draft_entry(base_entry, fields))
             case (folder, "proposed") if folder == REQUESTS_FOLDER:
                 found_entries.append(change_request_entry(base_entry, file_text, fields))
             case (folder, "open") if folder == QUESTIONS_FOLDER:
