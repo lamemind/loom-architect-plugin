@@ -12,8 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import unquote
 
-from awaiting_entries import DRAFT, KILL_SWITCH, OPEN_QUESTION, TASK_QUESTION, AwaitingEntry, FileReader
-from project_files import Project
+from awaiting_entries import DRAFT, KILL_SWITCH, OPEN_QUESTION, TASK_QUESTION, AwaitingEntry
+from project_files import FileReader, Project
 from theme_and_moment import BEFORE_LAUNCH
 from work_package import ROADMAP_PATH, numbered_packages
 

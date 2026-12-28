@@ -15,9 +15,9 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
-from awaiting_entries import CHANGE_REQUEST, TASK_QUESTION, WORK_REQUEST, AwaitingEntry, FileReader
+from awaiting_entries import CHANGE_REQUEST, TASK_QUESTION, WORK_REQUEST, AwaitingEntry
 from job_queue import read_json_object, unfinished_jobs
-from project_files import Project
+from project_files import FileReader, Project
 from shared_project import CLAUDE_FOLDER
 
 SESSION_LINKS_PATH = Path(".claude", "loom", "session-tasks.jsonl")

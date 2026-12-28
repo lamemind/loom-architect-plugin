@@ -4,7 +4,6 @@ The texts of an entry are copied from the files. The section `## Awaiting Answer
 the tasks, and is read here in the form in which its script writes it.
 """
 
-import os
 import re
 import subprocess
 from dataclasses import dataclass, field, replace
@@ -15,7 +14,7 @@ from change_request import (
     REQUESTS_FOLDER, SUMMARY_LABEL, InvalidRequest, open_fences, proposal_outcome,
     proposal_summary,
 )
-from project_files import Project, first_heading, front_matter, section_lines
+from project_files import FileReader, Project, first_heading, front_matter, section_lines
 from theme_and_moment import MOMENT_FIELD
 from work_request import (
     CONCLUDED_STATUSES, OUTCOME_LABEL, SESSION_LABEL, WORK_REQUESTS_PATH, parse_row, request_ids, request_section, row_line,
@@ -54,40 +53,6 @@ class AwaitingEntry:
     moment: str | None = None
     waiting_since: str | None = None
     chat: str | None = None
-
-
-class FileReader:
-    """Reads the files, and remembers those that cannot be read: a missing entry must not look like an answered one."""
-
-    def __init__(self) -> None:
-        self.unreadable_reasons: dict[str, str] = {}
-
-    def report(self, unreadable_path: Path | str, reason: object) -> None:
-        self.unreadable_reasons[str(unreadable_path)] = str(reason)
-
-    def read(self, file_path: Path) -> str | None:
-        """The text of a file; None when it does not exist, or when it cannot be read."""
-        try:
-            return file_path.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            return None
-        except (OSError, ValueError) as error:
-            self.report(file_path, error)
-            return None
-
-    def markdown_files(self, folder_path: Path) -> list[Path]:
-        """The markdown files of a folder and of those inside it. A folder that does not exist has none."""
-        if not folder_path.exists():
-            return []
-        found_paths = [
-            Path(parent_path, file_name)
-            for parent_path, _, file_names in os.walk(folder_path, onerror=self.report_folder)
-            for file_name in file_names if file_name.endswith(".md")
-        ]
-        return sorted(found_paths)
-
-    def report_folder(self, error: OSError) -> None:
-        self.report(error.filename, error)
 
 
 def instant_text(date_text: str) -> str | None:

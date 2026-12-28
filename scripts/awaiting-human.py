@@ -46,11 +46,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves out the folder of the script
 
-from awaiting_entries import AwaitingEntry, FileReader, kill_switch_entries, project_entries  # noqa: E402
+from awaiting_entries import AwaitingEntry, kill_switch_entries, project_entries  # noqa: E402
 from awaiting_exclusions import AnsweringState  # noqa: E402
 from awaiting_order import ordered_entries  # noqa: E402
 from job_queue import absolute_path  # noqa: E402
-from project_files import Project, find_registry, load_projects  # noqa: E402
+from project_files import FileReader, Project, find_registry, load_projects  # noqa: E402
 
 SHUTTLE_FOLDER_NAME = "shuttle"
 
@@ -83,9 +83,7 @@ def run_command() -> None:
     file_reader = FileReader()
     shuttle_home = find_shuttle_home(command_arguments.shuttle_home, registry_path, file_reader)
     found_entries = collect_entries(loom_projects, shuttle_home, file_reader)
-    unreadable_files = [
-        {"path": file_path, "reason": reason} for file_path, reason in sorted(file_reader.unreadable_reasons.items())]
-    awaiting_list = {"entries": [asdict(entry) for entry in found_entries], "unreadable": unreadable_files}
+    awaiting_list = {"entries": [asdict(entry) for entry in found_entries], "unreadable": file_reader.unreadable_files()}
     sys.stdout.reconfigure(encoding="utf-8")
     print(json.dumps(awaiting_list, ensure_ascii=False, indent=1))
 

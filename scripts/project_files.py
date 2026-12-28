@@ -1,6 +1,7 @@
 """The projects of the registry and the text of their files, for the commands that read every project."""
 
 import json
+import os
 import re
 from dataclasses import dataclass
 from functools import cached_property
@@ -25,6 +26,44 @@ class Project:
 
     def architecture_files(self, folder_glob: str) -> list[Path]:
         return sorted((self.root_path / "architecture").glob(folder_glob))
+
+
+class FileReader:
+    """Reads the files, and remembers those that cannot be read: a missing entry must not look like an answered one."""
+
+    def __init__(self) -> None:
+        self.unreadable_reasons: dict[str, str] = {}
+
+    def report(self, unreadable_path: Path | str, reason: object) -> None:
+        self.unreadable_reasons[str(unreadable_path)] = str(reason)
+
+    def read(self, file_path: Path) -> str | None:
+        """The text of a file; None when it does not exist, or when it cannot be read."""
+        try:
+            return file_path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError) as error:
+            self.report(file_path, error)
+            return None
+
+    def markdown_files(self, folder_path: Path) -> list[Path]:
+        """The markdown files of a folder and of those inside it. A folder that does not exist has none."""
+        if not folder_path.exists():
+            return []
+        found_paths = [
+            Path(parent_path, file_name)
+            for parent_path, _, file_names in os.walk(folder_path, onerror=self.report_folder)
+            for file_name in file_names if file_name.endswith(".md")
+        ]
+        return sorted(found_paths)
+
+    def report_folder(self, error: OSError) -> None:
+        self.report(error.filename, error)
+
+    def unreadable_files(self) -> list[dict[str, str]]:
+        """What a command prints next to its list, which can be incomplete."""
+        return [{"path": file_path, "reason": reason} for file_path, reason in sorted(self.unreadable_reasons.items())]
 
 
 def find_registry(given_path: str | None) -> Path:
