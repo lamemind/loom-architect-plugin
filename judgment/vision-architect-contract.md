@@ -69,6 +69,8 @@ Una scelta aperta che serve anche al disegno dell'area è pure un punto nuovo se
 
 **L'elenco contiene ogni oggetto di `architecture/` che il lavoro scrive o modifica**, in ogni progetto, tranne la riga e la verifica del requirement che proponi. Per trovarli cerca chi descrive il comportamento che cambia: gli altri requirement, i viewpoint, i processi, gli ADR, le Vision.
 
+**Non dichiarare un requirement che deriva già da questa Request e non è ancora `soddisfatto`**, cioè un requirement che la cita nella colonna Fonte. Il comando lo trova da sé, e stabilisce se il testo che proponi ne prende il posto con lo stesso numero. Non dichiarare quindi il suo ritiro, la sua sostituzione o la modifica dei link che vi rimandano. Ogni altro oggetto che il lavoro cambia va dichiarato, compreso un ADR che contraddice il testo proposto.
+
 | Tipo | Quando |
 | --- | --- |
 | `requirement-status` | cambia soltanto lo stato di un requirement che esiste già |
