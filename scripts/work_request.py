@@ -8,6 +8,7 @@ formats/request-for-architecture-work.md.
 import re
 import time
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from change_request import RequestFile, open_fences
@@ -24,6 +25,8 @@ ENTRY_SEPARATOR = " · "
 CONCLUDED_STATUSES = ("taken", "closed", "discarded")
 ARCHITECTURE_FOLDER = Path(WORK_REQUESTS_PATH).parent
 OBJECT_ID = re.compile(r"[A-Z]+\d+(?=-)")
+SOLUTION_LABEL = re.compile(r"^\*\*Soluzione\*\*:(.*?)(?=^\*\*Testi da scrivere\*\*:|\Z)", re.MULTILINE | re.DOTALL)
+VISION_LINK = re.compile(r"\]\(architecture-visions/")
 SESSION_LABEL = re.compile(r"^\*\*Conversazione\*\*: `([^`]+)`", re.MULTILINE)
 
 
@@ -115,6 +118,16 @@ def reason_cell(reason_text: str) -> str:
     return CELL_BORDER.sub(r"\\|", " ".join(reason_text.split()))
 
 
+def with_entry(outcome_text: str, added_entry: str) -> str:
+    """The cell Esito with one more entry, a link or an action, after those that it holds."""
+    return ENTRY_SEPARATOR.join(filter(None, (outcome_text, added_entry)))
+
+
+def action_entry(action_name: str, authorizing_rule: str = "") -> str:
+    """An action of the cell Esito, with the date of today and the rule that allows it."""
+    return ", ".join(filter(None, (f"{action_name} {date.today().isoformat()}", reason_cell(authorizing_rule))))
+
+
 def object_link(project_root: Path, link_path: str) -> str:
     """The link to an object, `<path from architecture/>[#<id inside the file>]`; InvalidRequest when it does not exist.
 
@@ -159,6 +172,14 @@ class WorkRequest(RequestFile):
         return parse_row(self.request_row).status if self.request_row else ""
 
     @property
+    def outcome_text(self) -> str:
+        return parse_row(self.request_row).outcome_text
+
+    @property
+    def has_vision(self) -> bool:
+        return bool(VISION_LINK.search(self.outcome_text))
+
+    @property
     def is_concluded(self) -> bool:
         return self.status in CONCLUDED_STATUSES
 
@@ -173,6 +194,18 @@ class WorkRequest(RequestFile):
     @property
     def proposed_outcome(self) -> str:
         return self.proposal_label(OUTCOME_LABEL)
+
+    @property
+    def is_discard_proposal(self) -> bool:
+        return self.proposed_outcome == DISCARD_OUTCOME
+
+    @property
+    def discard_reason(self) -> str:
+        """The reason of a proposal to discard, for the cell Esito; InvalidRequest when the proposal has none."""
+        reason_text = reason_cell(self.proposal_label(SOLUTION_LABEL))
+        if not reason_text:
+            raise InvalidRequest(f"the proposal on {self.request_id} has no reason")
+        return reason_text
 
     def proposal_label(self, label_pattern: re.Pattern) -> str:
         label_match = label_pattern.search(request_section(self.original_text, self.request_id))
@@ -210,7 +243,7 @@ class WorkRequest(RequestFile):
     @property
     def is_earlier_proposal(self) -> bool:
         """Whether its proposal comes from before the Visions: only a proposal to discard still waits for the human."""
-        return self.status == "proposed" and self.proposed_outcome != DISCARD_OUTCOME
+        return self.status == "proposed" and not self.is_discard_proposal
 
     def unassignable_reason(self, with_earlier_proposal: bool) -> str:
         """Why the Request cannot receive a Vision; empty when it can."""
@@ -236,12 +269,12 @@ class WorkRequest(RequestFile):
     def assigned_text(self, vision_link: str) -> str:
         """The file with the Request in its Vision, whose link comes before what the cell Esito already holds. The section
         of an earlier proposal stays, for whoever designs the Vision."""
-        outcome_text = ENTRY_SEPARATOR.join(filter(None, (vision_link, parse_row(self.request_row).outcome_text)))
-        return with_status(self.original_text, self.request_id, "taken", outcome_text)
+        return with_status(self.original_text, self.request_id, "taken", with_entry(vision_link, self.outcome_text))
 
-    def concluded_text(self, status: str, outcome_text: str) -> str:
+    def answered_text(self, status: str, outcome_entry: str) -> str:
         """The file with the answer of the human in the row, and without the proposal."""
-        return with_status(without_section(self.original_text, self.request_id), self.request_id, status, outcome_text)
+        return with_status(without_section(self.original_text, self.request_id), self.request_id, status,
+                           with_entry(self.outcome_text, outcome_entry))
 
 
 def request_addresses(project_root: Path) -> list[str]:
