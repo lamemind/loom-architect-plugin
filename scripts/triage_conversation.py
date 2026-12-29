@@ -20,7 +20,7 @@ from pathlib import Path
 
 from activity_models import ModelSetting
 from change_request import Proposal
-from conversation import Conversation, ConversationError, Turn, read_rule, reading_options, run_turn
+from conversation import Conversation, ConversationError, Turn, object_schema, read_rule, reading_options, run_turn
 from theme_and_moment import KNOWN_MOMENTS, DecisionTiming
 
 TEXT_FIELDS = ("summary", "solution", "new_texts")
@@ -33,11 +33,6 @@ def answer_conversation(
     command = ["claude", "-p", "--resume", session_id, *setting.launch_options(), "--output-format", "json",
                "--permission-mode", permission_mode, "--permission-prompts", "none"]
     return run_turn(command, message_text, project_root, dict(os.environ))
-
-
-def object_schema(field_schemas: dict[str, dict]) -> dict:
-    return {"type": "object", "additionalProperties": False, "required": list(field_schemas),
-            "properties": field_schemas}
 
 
 def timing_schemas(themes: Sequence[str], open_packages: Sequence[str]) -> dict[str, dict]:
@@ -84,8 +79,8 @@ class TriageConversation(Conversation):
             # wins over the rules above.
             "--disallowedTools", read_rule(delegation_path), f"Bash(*{delegation_path.name}*)",
         ])
-        self.proposal_schema = object_schema({**judgment_schemas, **timing_schemas})
-        self.timing_schema = object_schema(timing_schemas)
+        self.proposal_schema = object_schema(**judgment_schemas, **timing_schemas)
+        self.timing_schema = object_schema(**timing_schemas)
 
     def examine(self, first_message: str) -> None:
         """The message that the human reads in the chat, with what the file leaves out."""

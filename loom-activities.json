@@ -3,6 +3,8 @@
   "activities": [
     { "id": "triage", "label": "Triage delle change request", "model": "claude-opus-5-6", "effort": "medium" },
     { "id": "preparation", "label": "Preparazione di un work package: scrittura delle task", "model": "claude-opus-5-6", "effort": "high" },
-    { "id": "preparation-judgment", "label": "Preparazione di un work package: giudizio delle domande", "model": "claude-opus-5-6", "effort": "medium" }
+    { "id": "preparation-judgment", "label": "Preparazione di un work package: giudizio delle domande", "model": "claude-opus-5-6", "effort": "medium" },
+    { "id": "request-judgment", "label": "Giudizio di una Request: vision architect", "model": "claude-opus-5-6", "effort": "high" },
+    { "id": "blind-reader", "label": "Giudizio di una Request: lettore cieco", "model": "claude-opus-5-6", "effort": "high" }
   ]
 }

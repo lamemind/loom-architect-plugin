@@ -14,7 +14,9 @@ from pathlib import Path
 
 from activity_models import ModelSetting
 from change_request import RequestFile
-from conversation import Conversation, ConversationError, read_rule, reading_options
+from conversation import (
+    STRING_LIST, Conversation, ConversationError, object_schema, projects_description, read_rule, reading_options,
+)
 from repository_file import InvalidRequest
 from work_package import CHANGE_REQUESTS_FOLDER, OPEN_PACKAGES_ANCHOR, TASK_ID_PATTERN, WorkPackage
 
@@ -27,13 +29,6 @@ BLOCK_SIGNAL = re.compile(rf"^\s*⛔ Change request bloccante: `?({CHANGE_REQUES
 QUESTION_START = re.compile(r"^\s*(?:[-*]\s+)?\**([DP]\d+)\b(?!\.\w)")
 BLOCK_END = re.compile(r"^(?:#{1,6}\s|---\s*$)")
 VERDICT_VALUES = ("yes", "no", "doubtful")
-
-STRING_LIST = {"type": "array", "items": {"type": "string"}}
-
-
-def object_schema(**properties: dict) -> dict:
-    return {"type": "object", "additionalProperties": False, "required": list(properties), "properties": properties}
-
 
 TASKS_SCHEMA = object_schema(
     tasks={"type": "array", "items": object_schema(
@@ -133,11 +128,6 @@ def package_description(work_package: WorkPackage) -> str:
         f"{', '.join(f'`{path.relative_to(work_package.project_root)}`' for path in work_package.requirement_files)}\n\n"
         f"La riga della roadmap:\n\n{work_package.row_text}\n"
     )
-
-
-def projects_description(projects: dict[str, str]) -> str:
-    project_lines = "".join(f"  - `{project_id}`: `{project_root}`\n" for project_id, project_root in projects.items())
-    return f"- progetti del registro, di cui puoi leggere i file:\n{project_lines}"
 
 
 class WritingConversation(Conversation):

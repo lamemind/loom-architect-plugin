@@ -14,6 +14,9 @@ from activity_models import ModelSetting
 READING_TOOLS = "Read,Grep,Glob,Bash"
 USAGE_FIELDS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 MEMORY_OF_FOLDERS = {"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1"}
+# The titles of the last commits can name the answer that a conversation must find by itself.
+NO_GIT_STATUS = {"CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS": "1"}
+STRING_LIST = {"type": "array", "items": {"type": "string"}}
 
 
 class ConversationError(Exception):
@@ -52,6 +55,15 @@ def run_turn(command: list[str], message_text: str, folder: Path, environment: d
         raise ConversationError(f"claude exited {completed.returncode} without a result: "
                                 f"{(completed.stderr or completed.stdout).strip()[-500:]}") from None
     return Turn(result, spent_tokens, completed.returncode != 0 or bool(result.get("is_error")))
+
+
+def object_schema(**properties: dict) -> dict:
+    return {"type": "object", "additionalProperties": False, "required": list(properties), "properties": properties}
+
+
+def projects_description(projects: dict[str, str]) -> str:
+    project_lines = "".join(f"  - `{project_id}`: `{project_root}`\n" for project_id, project_root in projects.items())
+    return f"- progetti del registro, di cui puoi leggere i file:\n{project_lines}"
 
 
 def read_rule(readable_path: Path) -> str:

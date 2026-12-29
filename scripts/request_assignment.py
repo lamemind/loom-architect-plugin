@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from activity_models import ModelSetting
-from conversation import Conversation, ConversationError
+from conversation import NO_GIT_STATUS, Conversation, ConversationError
 from job_queue import slug_text
 from project_visions import (
     Vision, listed_requests, new_vision, new_vision_text, project_visions, with_request,
@@ -82,8 +82,7 @@ def first_message(request_words: str, visions: list[Vision]) -> str:
 
 
 class AssignmentConversation(Conversation):
-    # The titles of the last commits name other Requests and other Visions.
-    turn_environment = {"CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS": "1"}
+    turn_environment = NO_GIT_STATUS
 
     def __init__(self, project_root: Path, title: str, setting: ModelSetting, visions: list[Vision]):
         super().__init__(project_root, title, setting, [
