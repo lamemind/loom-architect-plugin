@@ -136,7 +136,8 @@ from delegation import (  # noqa: E402
 )
 from job_queue import (  # noqa: E402
     DEFAULT_PERMISSION_MODE, PERMISSION_MODES, WrongUsage, absolute_path, check_shuttle_home, project_permission_mode,
-    read_json_object, slug_text, unfinished_jobs, utc_stamp, write_job,
+    read_json_object, request_of_job, requests_of_jobs, slug_text, unfinished_jobs, utc_stamp, write_job,
+    write_spent_tokens,
 )
 from repository_file import InvalidRequest, RequestChanged  # noqa: E402
 from request_assignment import RequestAssignment  # noqa: E402
@@ -182,17 +183,9 @@ class EndedTriage(NamedTuple):
 
 
 # <editor-fold desc="enqueue">
-def triaged_request(job: dict, job_command: str) -> tuple[str, str] | None:
-    """The root and the path of the request of a job of this command, `run` or `run-answer`; None for any other job."""
-    command = job.get("command")
-    if not isinstance(command, list) or len(command) < 3 or command[1] != job_command:
-        return None
-    return (job.get("cwd"), command[-1]) if Path(str(command[0])).name == Path(__file__).name else None
-
-
 def busy_requests(shuttle_home: Path, job_command: str = "run") -> set[tuple[str, str]]:
-    """The requests with a job of the command in the queue or running, as root and path."""
-    return {found_key for job in unfinished_jobs(shuttle_home) if (found_key := triaged_request(job, job_command))}
+    """The requests with a job of this command in the queue or running, as root and path."""
+    return requests_of_jobs(unfinished_jobs(shuttle_home), Path(__file__).name, job_command)
 
 
 def request_key(request_file: RequestFile) -> tuple[str, str]:
@@ -247,7 +240,7 @@ def ended_triages(shuttle_home: Path) -> dict[tuple[str, str], EndedTriage]:
     last_triages: dict[tuple[str, str], EndedTriage] = {}
     for state_path in (shuttle_home / "runs").glob("*/run.json"):
         run_state = read_json_object(state_path)
-        found_key = triaged_request(read_json_object(state_path.with_name("job.json")), "run")
+        found_key = request_of_job(read_json_object(state_path.with_name("job.json")), Path(__file__).name, "run")
         # a job that the shuttle rejected has no start
         start_text = run_state.get("started_at") or run_state.get("ended_at")
         if found_key is None or run_state.get("status") == "running" or not isinstance(start_text, str):
@@ -565,11 +558,6 @@ def open_conversation(
         output_schemas(case_types, KNOWN_OUTCOMES, reserved_actions),
         timing_schemas(known_themes(projects), known_open_packages(projects)),
         activity_setting(TRIAGE_ACTIVITY, arguments.user_file))
-
-
-def write_spent_tokens(run_folder: str, spent_tokens: int) -> None:
-    if spent_tokens:  # without the file the number is unknown, and not zero
-        Path(run_folder, "tokens.txt").write_text(f"{spent_tokens}\n", encoding="utf-8")
 
 
 def run_assignment(work_request: WorkRequest, run_folder: str, arguments: argparse.Namespace) -> str:

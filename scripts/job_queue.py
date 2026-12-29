@@ -40,6 +40,23 @@ def unfinished_jobs(shuttle_home: Path) -> list[dict]:
     return waiting_jobs + running_jobs
 
 
+def request_of_job(job: dict, script_name: str, job_command: str) -> tuple[str, str] | None:
+    """The root and the address of the request of a job that runs `<script> <command> ... <request>`, else None."""
+    command = job.get("command")
+    if not isinstance(command, list) or len(command) < 3 or command[1] != job_command:
+        return None
+    return (job.get("cwd"), command[-1]) if Path(str(command[0])).name == script_name else None
+
+
+def requests_of_jobs(jobs: list[dict], script_name: str, job_command: str) -> set[tuple[str, str]]:
+    return {found_key for job in jobs if (found_key := request_of_job(job, script_name, job_command))}
+
+
+def write_spent_tokens(run_folder: str, spent_tokens: int) -> None:
+    if spent_tokens:  # without the file the number is unknown, and not zero
+        Path(run_folder, "tokens.txt").write_text(f"{spent_tokens}\n", encoding="utf-8")
+
+
 def utc_stamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
 
