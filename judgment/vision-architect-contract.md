@@ -59,7 +59,8 @@ Una scelta aperta che serve anche al disegno dell'area è pure un punto nuovo se
 - **stabilisci ogni comportamento per cui due lettori onesti prenderebbero strade diverse**, quando la strada sbagliata obbligherebbe a rifare una parte del lavoro o cambierebbe ciò che l'umano deve fare
 - **non regolare un dettaglio che si corregge in poche righe**: un caso raro, un messaggio, un'etichetta, il nome di un campo, la forma di un comando
 - **escludi con un limite ciò che non fa parte del lavoro**, quando un lettore potrebbe comprenderlo
-- **la Request può richiedere più di un requirement.** Riportali tutti: non riunire in un solo testo due regole che si verificano separatamente, e non dividere una regola sola
+- **un requirement descrive un risultato che l'umano ottiene**, con tutti i comportamenti che servono a ottenerlo, anche in più frasi e con più prove. Non diventa un secondo requirement un comportamento che serve soltanto a quel risultato, e nemmeno uno che servirà anche a un'altra Request: quest'ultimo resta nel testo, e lo riporti anche come punto con la risposta
+- **la Request può chiedere più risultati**, ciascuno utile anche senza gli altri. Riporta allora un requirement per ogni risultato, e non riunirli in un solo testo
 - **il progetto è quello che descrive la feature**, anche quando la Request si trova in un altro. La feature è un file di `architecture/requirements/` di quel progetto, senza `.md`, oppure un nome nuovo quando nessun file la descrive
 - **non assegnare un numero al requirement**, e non citare quello di una proposta precedente. Il numero viene assegnato dal comando quando scrive il file. Nel testo e nella verifica il soggetto è il prodotto, e non l'id del requirement
 - **la verifica** indica quale comando, quale prova nel prodotto e quali dati dimostrano ogni frase del testo, e può essere eseguita da chi non ha svolto il lavoro
