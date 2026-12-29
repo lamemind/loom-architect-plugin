@@ -5,7 +5,7 @@ Each phase is a message whose result is asked in a turn of its own, so that the 
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from activity_models import ModelSetting
@@ -16,6 +16,8 @@ CONTRACT_PATH = PLUGIN_ROOT / "delivery" / "delivery-contract.md"
 # The first lines of the messages that open the second phase; the contract states them.
 DELIVERY_MESSAGE = "Consegna il lavoro."
 RESUMED_DELIVERY_MESSAGE = "Riprendi la consegna."
+# The first line of the message after a hook has refused the texts; the contract states it.
+FORM_MESSAGE = "Correggi la forma dei testi."
 WRITING_PERMISSION_MODE = "auto"
 MAX_LISTED_FILES = 200
 
@@ -207,6 +209,17 @@ class DeliveryConversation(Conversation):
         return read_work_report(self.request_object(
             "Restituisci adesso l'oggetto della prima fase, con i field che il contratto elenca. Non modificare file.",
             WORK_SCHEMA))
+
+    def correct_form(self, refused_report: WorkReport, refusal_text: str) -> WorkReport:
+        """The same report with the texts written again: a correction of the form cannot change what was found."""
+        corrected_report = read_work_report(self.request_object(
+            f"{FORM_MESSAGE}\n\n```text\n{refusal_text.replace('```', '')}\n```\n\nRestituisci di nuovo l'intero oggetto.",
+            WORK_SCHEMA))
+        if len(corrected_report.blocking_points) != len(refused_report.blocking_points):
+            raise ConversationError("the correction of the form changed the report on the work")
+        return replace(refused_report, delegated_choices=corrected_report.delegated_choices,
+                       blocking_points=corrected_report.blocking_points,
+                       reserved_delivery=corrected_report.reserved_delivery or refused_report.reserved_delivery)
 
     def deliver(self) -> None:
         self.send_message(f"{DELIVERY_MESSAGE}\n\nIl controllo della prima fase non ha trovato errori. Esegui adesso il "

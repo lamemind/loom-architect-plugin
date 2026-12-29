@@ -110,4 +110,10 @@ Quando un job precedente non ha completato il lavoro, il primo messaggio riporta
 | `repository` | il path assoluto della root del repo |
 | `commit` | l'hash completo |
 
-I testi sono nella lingua del progetto, in frasi complete con il soggetto e il verbo. Nessun testo contiene il valore di una credenziale o un dato personale, perché il commit può essere pubblicato.
+## La forma dei testi
+
+Il comando scrive nel progetto le scelte, gli arresti e i motivi. I testi sono quindi nella lingua del progetto, in frasi complete con il soggetto e il verbo.
+
+**Un controllo del repo può respingere la forma di un testo.** Il messaggio comincia allora con `Correggi la forma dei testi.` e riporta che cosa ha trovato il controllo. Riscrivi i soli passaggi respinti, senza cambiare ciò che stabiliscono, e non modificare file.
+
+Nessun testo contiene il valore di una credenziale o un dato personale, perché il commit può essere pubblicato.

@@ -12,10 +12,9 @@ from pathlib import Path
 
 from delivery_job import hold_delivery
 from job_queue import HeldJob
-from joint_commits import MAX_WRITES, commit_together, wait_for_commits
+from joint_commits import MAX_WRITES, commit_together, hook_refusal, wait_for_commits
 from judgment_conversations import RequestProposal, single_line
 from judgment_section import JudgmentBlock, quoted, with_discard_proposal, with_judgment
-from project_files import FileReader, Project
 from repository_file import (
     FileChange, FormRefused, InvalidRequest, RepositoryFile, RequestChanged, commit_changes,
 )
@@ -26,8 +25,9 @@ from requirement_file import (
     RequirementEntry, derived_requirements, is_repeated, new_file_text, next_requirement_id, reusable_requirement,
     with_requirement,
 )
-from vision_point_rows import PointRow, with_needing_request, with_new_points
-from vision_points import VISIONS_FOLDER, OpenPoint, open_points
+from vision_point_changes import VisionPointChanges, object_cell
+from vision_point_rows import PointRow
+from vision_points import VISIONS_FOLDER
 from work_package import REQUIREMENTS_FOLDER
 from work_request import (
     APPROVE_ACTION, ARCHITECTURE_FOLDER, WORK_REQUESTS_PATH, WorkRequest, action_entry, with_entry, with_status,
@@ -87,19 +87,14 @@ class JudgmentRecord:
         """What the hooks refuse of the texts that an approval would commit, before a reader judges them."""
         requirement = self.placed_requirement(proposal)
         request_changes = self.request_changes(ExaminedRequest(proposal, (), None), "", [], requirement)
-        return self.hook_refusal([[requirement.file_change()], request_changes])
+        return hook_refusal([[requirement.file_change()], request_changes])
 
     def record_refusal(self, examined_request: ExaminedRequest, architect_session: str) -> str:
         """What the hooks refuse of the texts of a Request that is not small, or that must be discarded."""
         if examined_request.proposal.is_discard:
-            return self.hook_refusal([self.discard_changes(examined_request.proposal, architect_session)])
-        return self.hook_refusal([self.request_changes(
+            return hook_refusal([self.discard_changes(examined_request.proposal, architect_session)])
+        return hook_refusal([self.request_changes(
             examined_request, architect_session, self.conditions_of(examined_request))])
-
-    @staticmethod
-    def hook_refusal(change_groups: Sequence[Sequence[FileChange]]) -> str:
-        refusal_texts = [file_changes[0].changed_file.pre_commit_refusal(file_changes) for file_changes in change_groups]
-        return "\n".join(filter(None, refusal_texts))
     # </editor-fold>
 
     # <editor-fold desc="The outcomes">
@@ -162,8 +157,8 @@ class JudgmentRecord:
         return f"discard-proposed  {self.work_request.request_address}  {push_result(self.work_request)}"
 
     def commit_request(self, file_changes: list[FileChange], outcome_text: str) -> None:
-        if hook_refusal := commit_changes(file_changes, f"{self.work_request.commit_subject}, {outcome_text}"):
-            raise FormRefused(hook_refusal)
+        if refusal_text := commit_changes(file_changes, f"{self.work_request.commit_subject}, {outcome_text}"):
+            raise FormRefused(refusal_text)
     # </editor-fold>
 
     # <editor-fold desc="The changes">
@@ -198,7 +193,7 @@ class JudgmentRecord:
         if requirement:
             new_text = with_status(new_text, self.work_request.request_id, "taken", self.approved_outcome(requirement_link))
         return [FileChange(self.work_request, new_text),
-                *self.changed_visions(*self.points_to_write(examined_request, requirement))]
+                *self.point_changes(examined_request, requirement).file_changes()]
 
     def approved_outcome(self, requirement_link: str) -> str:
         outcome_text = self.work_request.outcome_text
@@ -206,14 +201,12 @@ class JudgmentRecord:
             outcome_text = with_entry(outcome_text, requirement_link)
         return with_entry(outcome_text, action_entry(APPROVE_ACTION, APPROVAL_RULE))
 
-    def points_to_write(self, examined_request: ExaminedRequest, requirement: PlacedRequirement | None = None
-                        ) -> tuple[list[OpenPoint], list[PointRow]]:
+    def point_changes(self, examined_request: ExaminedRequest, requirement: PlacedRequirement | None = None
+                      ) -> VisionPointChanges:
         """The open points that the Request needs, and the rows of the new ones, which its own Vision receives. Only the
         requirement of a small Request answers a point."""
         proposal = examined_request.proposal
-        project_points = open_points(Project(self.project_id, self.project_root), FileReader())
         needed_points = [self.conditions.listed_points[point_number - 1] for point_number in proposal.existing_points]
-        new_rows = []
         covering_link = requirement.link_from(self.project_root / VISIONS_FOLDER, self.project_id) if requirement else ""
         proposed_rows = [
             *(PointRow(single_line(new_point.question), object_cell(new_point.changed_object),
@@ -221,25 +214,7 @@ class JudgmentRecord:
               for new_point in proposal.new_points),
             *(PointRow(quoted(blocking_point.question), self.requirement_file_cell(proposal), self.work_request.request_id)
               for blocking_point in examined_request.blocking_points)]
-        for proposed_row in proposed_rows:
-            same_point = next((point for point in project_points if point.asks(proposed_row.question)), None)
-            if same_point:
-                needed_points.append(same_point)
-            else:
-                new_rows.append(proposed_row)
-        return needed_points, new_rows
-
-    def changed_visions(self, needed_points: list[OpenPoint], new_rows: list[PointRow]) -> list[FileChange]:
-        own_vision = self.work_request.vision_path
-        found_changes = []
-        for vision_path in dict.fromkeys([own_vision, *(needed_point.path for needed_point in needed_points)]):
-            vision_file = RepositoryFile(self.project_root, vision_path)
-            new_text = with_new_points(vision_file.original_text, new_rows if vision_path == own_vision else [])
-            for needed_point in needed_points:
-                if needed_point.path == vision_path:
-                    new_text = with_needing_request(new_text, needed_point, self.work_request.request_id)
-            found_changes.append(FileChange(vision_file, new_text))
-        return [vision_change for vision_change in found_changes if not vision_change.is_empty]
+        return VisionPointChanges(self.project_id, self.work_request, needed_points, proposed_rows)
 
     def requirement_file_cell(self, proposal: RequestProposal) -> str:
         requirement = proposal.requirements[0]
@@ -259,15 +234,9 @@ class JudgmentRecord:
         proposal = examined_request.proposal
         if proposal.is_discard:
             return [self.work_request]
-        needed_points, _ = self.points_to_write(examined_request)
-        vision_paths = dict.fromkeys([self.work_request.vision_path, *(needed_point.path for needed_point in needed_points)])
-        found_files = [self.work_request, *(RepositoryFile(self.project_root, vision_path) for vision_path in vision_paths)]
+        found_files = [self.work_request, *self.point_changes(examined_request).vision_files()]
         if examined_request.final_reading:
             requirement = self.placed_requirement(proposal)
             found_files.append(RepositoryFile(requirement.project_root, requirement.relative_path))
         return found_files
     # </editor-fold>
-
-
-def object_cell(changed_object: str) -> str:
-    return f"`{single_line(changed_object).replace('`', '')}`"

@@ -20,6 +20,12 @@ def wait_for_commits(repository_files: Sequence[RepositoryFile]) -> None:
         time.sleep(1)
 
 
+def hook_refusal(change_groups: Sequence[Sequence[FileChange]]) -> str:
+    """What the pre-commit hooks would say of some commits, one group of changes for each, else ''. Nothing is written."""
+    refusal_texts = [file_changes[0].changed_file.pre_commit_refusal(file_changes) for file_changes in change_groups]
+    return "\n".join(filter(None, refusal_texts))
+
+
 def commit_together(commits: Sequence[tuple[Sequence[FileChange], str]], undo_message: str,
                     last_step: Callable[[], None] = lambda: None) -> None:
     """Makes the commits in their order, each with its changes and its message, and then the last step. A failure, also a
@@ -28,8 +34,8 @@ def commit_together(commits: Sequence[tuple[Sequence[FileChange], str]], undo_me
     try:
         for file_changes, commit_message in commits:
             started_changes.append(file_changes)
-            if hook_refusal := commit_changes(file_changes, commit_message):
-                raise FormRefused(hook_refusal)
+            if refusal_text := commit_changes(file_changes, commit_message):
+                raise FormRefused(refusal_text)
         last_step()
     except BaseException:
         for file_changes in reversed(started_changes):

@@ -5,6 +5,9 @@ as changed, with its bytes. The paths are absolute, because a project can have s
 """
 
 import os
+import tempfile
+from collections.abc import Sequence
+from contextlib import suppress
 from pathlib import Path
 
 from repository_file import GitFolder, InvalidRequest, git_message
@@ -52,9 +55,34 @@ class WorkRepository(GitFolder):
     def head_commit(self) -> str:
         return self.run_checked_git("rev-parse", "HEAD")
 
-    def committed_content(self, file_path: Path) -> bytes | None:
-        completed = self.run_git("cat-file", "--filters", f"HEAD:{self.relative_name(file_path)}")
+    def committed_content(self, file_path: Path, commit_id: str = "HEAD") -> bytes | None:
+        completed = self.run_git("cat-file", "--filters", f"{commit_id}:{self.relative_name(file_path)}")
         return completed.stdout if completed.returncode == 0 else None
+
+    def patch_of(self, file_paths: Sequence[Path]) -> bytes:
+        """The changes of some files against the last commit, also of the new ones. The index of the others is not used."""
+        with tempfile.TemporaryDirectory() as index_folder:
+            index_environment = {"GIT_INDEX_FILE": str(Path(index_folder, "index"))}
+            self.run_checked_git("read-tree", "HEAD", environment=index_environment)
+            self.run_checked_git("--literal-pathspecs", "add", "--all", "--", *map(self.relative_name, file_paths),
+                                 environment=index_environment)
+            return self.run_git("diff", "--cached", "--binary", "HEAD", environment=index_environment).stdout
+
+    def undo_changes(self, file_paths: Sequence[Path]) -> None:
+        """Brings back the files of the last commit, and removes those that it does not have."""
+        for file_path in file_paths:
+            file_name = self.relative_name(file_path)
+            if self.run_git("cat-file", "-e", f"HEAD:{file_name}").returncode == 0:
+                completed = self.run_unlocked_git("--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree",
+                                                  "--", file_name)
+                if completed.returncode != 0:
+                    raise InvalidRequest(f"{file_name} is not restored: {git_message(completed)}")
+                continue
+            self.run_unlocked_git("--literal-pathspecs", "reset", "--quiet", "--", file_name)
+            file_path.unlink(missing_ok=True)
+            with suppress(OSError):  # the folders that the file has created leave with it, and one with other files stays
+                for parent_folder in file_path.relative_to(self.project_root).parents[:-1]:
+                    (self.project_root / parent_folder).rmdir()
 
     def relative_name(self, file_path: Path) -> str:
         return file_path.relative_to(self.project_root).as_posix()
