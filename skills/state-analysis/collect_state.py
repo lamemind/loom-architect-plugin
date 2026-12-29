@@ -3,7 +3,8 @@
 
 Reads the files of the projects and never writes. The position of a task is the first true condition: `running`, in a
 roadmap, `blocked by` an open dependency, `unplaced`. The `open` Requests are printed for every project, also below the
-attention threshold, because an idea of the human waits there. A gap is something the architecture already wants, that is
+attention threshold, because an idea of the human waits there. So are the Visions whose Requests no requirement realizes
+yet, from the one that waits the longest. A gap is something the architecture already wants, that is
 missing and has no task: an increment of a capability, a row of an assessment, a requirement.
 
 What waits for an answer of the human, a proposal, a draft or an open question, is only counted in the totals: its list
@@ -31,6 +32,8 @@ from project_files import (  # noqa: E402
 from vision_points import lacks_page_to_approve  # noqa: E402
 
 WAITING_STATUSES = {"open", "proposed"}
+VISION_LINK = re.compile(r"\]\((architecture-visions/[^)#]+)\)")
+REQUIREMENT_LINK = re.compile(r"\]\([^)]*requirements/")
 OPEN_REQUIREMENT_STATES = ("non soddisfatto", "in parte", "rinviato")
 REQUEST_STATUSES = {*WAITING_STATUSES, "taken", "closed", "discarded"}
 CLOSED_GLYPH = "✔"
@@ -225,19 +228,30 @@ def draft_count(loom_project: Project) -> int:
     )
 
 
-def work_requests(loom_project: Project) -> list[tuple[str, str, str, str]]:
-    """The id, the date, the words and the status of every Request. An empty status marks a row that is not readable."""
+def work_requests(loom_project: Project) -> list[tuple[str, str, str, str, str]]:
+    """The id, the date, the words, the status and the outcome of every Request. An empty status marks a row that is not
+    readable."""
     file_text = read_text(loom_project.root_path / "architecture/architecture-work-requests.md")
     found_requests = []
     for table_row in re.findall(r"^\| *RQ\d+\b.*$", file_text, re.M):
-        request_id, request_date, request_words, request_status, *_ = [*row_cells(table_row), "", "", ""]
+        request_id, request_date, request_words, request_status, outcome_text, *_ = [*row_cells(table_row), *[""] * 4]
         known_status = request_status if request_status in REQUEST_STATUSES else ""
-        found_requests.append((request_id, request_date, request_words, known_status))
+        found_requests.append((request_id, request_date, request_words, known_status, outcome_text))
     return found_requests
 
 
 def waiting_request_count(loom_project: Project) -> int:
-    return sum(request_status in WAITING_STATUSES for *_, request_status in work_requests(loom_project))
+    return sum(request_status in WAITING_STATUSES for *_, request_status, _ in work_requests(loom_project))
+
+
+def waiting_visions(loom_project: Project) -> list[tuple[str, list[tuple[str, str]]]]:
+    """The Visions, as paths from architecture/, with the date and the id of their Requests that no requirement realizes."""
+    requests_by_vision: dict[str, list[tuple[str, str]]] = {}
+    for request_id, request_date, _, request_status, outcome_text in work_requests(loom_project):
+        link_match = VISION_LINK.search(outcome_text)
+        if request_status == "taken" and link_match and not REQUIREMENT_LINK.search(outcome_text):
+            requests_by_vision.setdefault(link_match[1], []).append((request_date, request_id))
+    return sorted(requests_by_vision.items(), key=lambda vision_requests: min(vision_requests[1]))
 
 
 def folder_records(loom_project: Project, folder_name: str) -> list[tuple[str, dict[str, str]]]:
@@ -277,12 +291,19 @@ def print_gaps(loom_project: Project) -> None:
 
 
 def print_requests(loom_project: Project, line_indent: str = "") -> None:
-    for request_id, request_date, request_words, request_status in work_requests(loom_project):
+    for request_id, request_date, request_words, request_status, _ in work_requests(loom_project):
         request_reference = f"{loom_project.project_name}·{request_id}"
         if request_status == "open":
             print(f"{line_indent}- RQ {request_reference} | {request_date} | {request_words}")
         elif not request_status:
             print(f"{line_indent}- UNREADABLE RQ {request_reference} | the row has no valid status")
+    for vision_path, waiting_requests in waiting_visions(loom_project):
+        vision_text = read_text(loom_project.root_path / "architecture" / vision_path)
+        vision_id, _, vision_name = first_heading(vision_text).partition(" — ")
+        vision_reference = f"{loom_project.project_name}·{front_matter(vision_text).get('id') or Path(vision_path).stem}"
+        request_names = ", ".join(request_id for _, request_id in waiting_requests)
+        oldest_date = min(request_date for request_date, _ in waiting_requests)
+        print(f"{line_indent}- VISION {vision_reference} | {oldest_date} | {request_names} | {vision_name or vision_id}")
 
 
 def print_architecture(loom_project: Project) -> None:

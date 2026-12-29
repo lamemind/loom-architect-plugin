@@ -13,8 +13,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from activity_models import ModelSetting
-from change_request import InvalidRequest, RequestFile
+from change_request import RequestFile
 from conversation import Conversation, ConversationError, read_rule, reading_options
+from repository_file import InvalidRequest
 from work_package import CHANGE_REQUESTS_FOLDER, OPEN_PACKAGES_ANCHOR, TASK_ID_PATTERN, WorkPackage
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent

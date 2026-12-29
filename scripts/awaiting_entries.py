@@ -10,11 +10,9 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
-from change_request import (
-    REQUESTS_FOLDER, SUMMARY_LABEL, InvalidRequest, open_fences, proposal_outcome,
-    proposal_summary,
-)
+from change_request import REQUESTS_FOLDER, SUMMARY_LABEL, open_fences, proposal_outcome, proposal_summary
 from project_files import FileReader, Project, first_heading, front_matter, section_lines
+from repository_file import InvalidRequest
 from theme_and_moment import MOMENT_FIELD
 from vision_points import lacks_page_to_approve
 from work_request import (

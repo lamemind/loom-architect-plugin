@@ -37,7 +37,9 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/state-analysis/collect_state.py" --above "
 - **delle altre voci puoi abbreviare soltanto `recommendation`**, alla fine di una frase e conservando almeno la prima. `question` si legge per intero
 - **prima di riunire più voci in una proposta sola** rileggi per intero le loro raccomandazioni: una differenza può trovarsi nella parte abbreviata
 
-**Il secondo comando stampa il lavoro aperto.** Per ogni task riporta la posizione: `running`, `roadmap …`, `blocked by …` oppure `unplaced`, cioè da collocare. Le change request e le Request che stampa sono quelle che il triage non ha ancora esaminato, e che quindi mancano dall'elenco. Dei progetti sotto la soglia stampa solo i numeri, le change request che bloccano un lavoro e le Request.
+**Il secondo comando stampa il lavoro aperto.** Per ogni task riporta la posizione: `running`, `roadmap …`, `blocked by …` oppure `unplaced`, cioè da collocare. Le change request e le Request che stampa, `CR` e `RQ`, aspettano ancora il triage, e quindi mancano dall'elenco. Dei progetti sotto la soglia stampa solo i numeri, le change request che bloccano un lavoro, le Request e le Vision.
+
+Una riga `VISION` riporta una Vision con Request in attesa, cioè Request che il triage le ha assegnato e che nessun requirement realizza ancora: la data della più vecchia, i loro id e il nome della Vision. In ogni progetto la prima riga è quella che aspetta da più tempo.
 
 Una riga `GAP` riporta ciò che è già previsto in `architecture/`, che manca e che non ha una task: un increment `target` di una Business Capability, una riga di un Capability Assessment con Voluto `sì`, un requirement non soddisfatto, in parte o rinviato.
 
@@ -52,15 +54,16 @@ Scegli al massimo dodici candidati, in quest'ordine:
 3. una scelta con una scadenza, per esempio una open question da decidere prima di un preflight, o una finestra fra due task che modificano gli stessi file
 4. il work package aperto che viene dopo nella roadmap, e un work package in attesa la cui condizione si è verificata
 5. almeno una task `unplaced`, se ne esistono
-6. almeno una Request aperta, se ne esistono: la più vecchia, quando nessuna riguarda un altro candidato
+6. almeno una `VISION`, se ne esistono: quella che aspetta da più tempo, quando nessuna riguarda un altro candidato
 7. un `GAP`, quando nessun work package è pronto da avviare
 
 - **una decisione che richiede un approfondimento** diventa la proposta di una chat di architettura dedicata, e non una scelta da fare al volo
 - **una decisione che chiude più oggetti è una proposta sola**, e viene prima di una decisione che ne chiude uno. Cerca le voci dell'elenco che hanno la stessa risposta
 - **le domande della stessa chat sono una proposta sola**, perché l'umano risponde a tutte insieme
 - **una change request non bloccante** diventa una proposta solo se riguarda un altro candidato o se fa parte di un gruppo
-- **una Request aperta**, `RQ` nell'output del secondo comando, è un'idea che l'umano ha depositato senza valutarla. La valutazione spetta a questa analisi, e l'umano la conferma: proponi uno solo fra i sei esiti che `${CLAUDE_PLUGIN_ROOT}/triage/triage-contract.md` descrive in §Gli esiti di una Request, e nessuno di essi crea una task. Più Request con lo stesso target sono una proposta sola
-- **una Request dell'elenco** è già stata esaminata dal triage, e aspetta la risposta dell'umano. Non valutarla di nuovo: la proposta ha il verbo Decidi, e riporta l'esito che si legge in `recommendation`
+- **una `VISION`** diventa la proposta di una chat di architettura, con il verbo Progetta: la chat sviluppa la Vision e ne ricava gli oggetti. La proposta nomina le Request in attesa, e non ne valuta una da sola. Escludi una Vision che la roadmap contiene già in un work package aperto, o in uno in attesa la cui condizione non si è verificata
+- **una Request aperta**, `RQ`, non diventa una proposta, perché il triage le assegna una Vision senza l'umano. Se aspetta da più di un giorno, riportala nella riga delle anomalie: l'umano la accoda di nuovo da cockpit
+- **una Request dell'elenco** la cui `recommendation` comincia con `discard` è una proposta di scarto: ha il verbo Decidi, e riporta il motivo. Con un altro esito la proposta è precedente alle Vision, e non va riportata all'umano: quella Request riceverà una Vision
 - **un `GAP`** diventa la proposta di una chat di architettura, con il verbo Progetta. Più righe con lo stesso target sono una proposta sola. Escludi un `GAP` che la roadmap contiene già in un work package aperto, o in uno in attesa la cui condizione non si è verificata, un requirement a cui manca soltanto una verifica, e un requirement rinviato il cui segnale non è scattato: controlla il segnale prima di proporlo
 - **una task `running`** diventa una proposta solo se l'elenco contiene una sua domanda
 - **per un lavoro fermo da più di un mese** la proposta chiede prima se interessa ancora, e non propone come riprenderlo
@@ -89,13 +92,13 @@ Scarta un candidato che non supera la verifica. Se non riesci a verificare un fa
 Da smaltire: <n> CR · <n> open question · <n> Request · <n> draft · <n> task da collocare. Sotto la soglia: <n> task da collocare, <n> CR, <n> Request.
 ```
 
-- **il verbo** è uno fra Decidi, Approva, Valuta, Progetta, Dai il via, Lancia, Colloca. Valuta propone l'esito di una Request, e Progetta una chat di architettura. Per una task `unplaced` vale Lancia se raccomandi di cominciarla oggi, e Colloca se raccomandi roadmap, rinvio o eliminazione
+- **il verbo** è uno fra Decidi, Approva, Progetta, Dai il via, Lancia, Colloca. Progetta propone una chat di architettura. Per una task `unplaced` vale Lancia se raccomandi di cominciarla oggi, e Colloca se raccomandi roadmap, rinvio o eliminazione
 - **i totali** di «Da smaltire» sono nelle righe `total` dello script
 - **al massimo 60 parole per proposta.** L'umano non ricorda gli id: ogni id ha accanto di che cosa si tratta
 - **gli id** hanno la forma `<progetto>·<id>`, fuori dai backtick. Una change request, che non ha un id, riporta il progetto e lo slug
 - **una collisione** viene scritta nella proposta di lancio che riguarda
 - **un elenco incompleto** viene dichiarato subito sotto lo stato: «Elenco incompleto: <n> file non letti», con il path e il motivo di ciascuno, oppure «Elenco assente», con l'errore del comando. L'umano deve sapere che una domanda può mancare
-- aggiungi una riga sulle anomalie solo se lo script ne segnala: task senza file, dipendenze illeggibili, Request con uno stato non valido (`UNREADABLE RQ`)
+- aggiungi una riga sulle anomalie solo se lo script ne segnala: task senza file, dipendenze illeggibili, Request con uno stato non valido (`UNREADABLE RQ`), Request aperte da più di un giorno
 
 Concludi con la domanda: «Quali accetti? Per esempio: 1 e 3 sì, 2 no perché…, 4 dopo il 10 gennaio».
 
@@ -134,7 +137,11 @@ for i in $(seq 12); do loom-deck-headless status <sessionId> --wait 300 --root <
 - **un preflight concluso non avvia il run**, a meno che l'umano lo abbia già approvato. La pubblicazione segue le regole di versionamento dell'umano, e richiede un via separato solo dove quelle regole lo riservano
 - **due lavori sugli stessi file** vengono consegnati uno dopo l'altro
 - **una decisione su un oggetto di questo progetto** viene eseguita qui: la risposta dell'umano è la direttiva per la skill `write-object`, e per la skill che scrive e chiude le change request
-- **l'esito confermato di una Request aperta** è la direttiva per scrivere gli oggetti che la stessa sezione indica e per aggiornarne la riga, con la skill `write-object` e nel progetto che la contiene: `taken` con il link, appena l'oggetto esiste, oppure `discarded` con il motivo
-- **la risposta a una Request dell'elenco** viene consegnata alla conversazione di triage, nel field `chat`: è la conversazione che scrive gli oggetti e aggiorna la riga. Un sì senza correzioni è il solo messaggio `Approvo la proposta.`
+- **la risposta alla proposta di scartare una Request** viene eseguita da un comando, che aggiorna la riga senza una conversazione: `approve` conferma lo scarto, e `reject` conserva la Request nella sua Vision. Non modificare la riga a mano
+
+  ```bash
+  "${CLAUDE_PLUGIN_ROOT}/scripts/triage.py" answer --project <id> --projects ~/.claude/*/loom-projects.json \
+    --shuttle-home ~/.claude/*/shuttle --decision approve|reject RQ<n>
+  ```
 - **un lavoro da mettere in roadmap**: mostra prima i fattori contro, cioè i work package già aperti, quelli sulla stessa area e le domande senza risposta
 - **alla fine di un turno** scrivi all'umano una riga con l'esito. Riporta una domanda solo se richiede lui, con la tua raccomandazione, e indica la chat da riprendere se serve ragionare

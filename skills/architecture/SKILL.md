@@ -17,7 +17,7 @@ $ARGUMENTS
 
 - **la direttiva comprende** l'`architecture/` di questo progetto e quella di ogni altro progetto del registro che il tema tocca. Ogni oggetto viene scritto nel progetto che riguarda, e un oggetto su più progetti nel progetto degli oggetti comuni
 - **la direttiva non comprende il prodotto**: questa chat descrive il cambiamento, e non ne modifica il codice. Il lavoro viene eseguito dopo, a partire dai work package
-- **quattro scelte restano all'umano**: l'approvazione di un testo `draft`, ogni record della roadmap, l'esito di una Request e la risposta a una open question. Proponi la scelta con una raccomandazione, e scrivila quando l'umano ha risposto
+- **quattro scelte restano all'umano**: l'approvazione di un testo `draft`, ogni record della roadmap, lo scarto di una Request e la risposta a una open question. Proponi la scelta con una raccomandazione, e scrivila quando l'umano ha risposto
 
 Se il tema è vuoto e la chat non ne contiene già uno, chiedi all'umano su che cosa vuole lavorare. Se la dichiarazione arriva a metà della chat, il tema e le decision già prese in chat restano validi: scrivi subito gli oggetti che aspettavano la direttiva.
 
@@ -26,13 +26,20 @@ Se il tema è vuoto e la chat non ne contiene già uno, chiedi all'umano su che 
 **Scrivi soltanto gli oggetti che il cambiamento richiede.** Una decision isolata richiede il solo ADR, con l'oggetto che modifica. Un cambiamento su più oggetti attraversa tutte le fasi. Prima di scrivere un oggetto carica la skill `loom-architect:write-object`, che ne contiene il formato e dice quando usarlo.
 
 1. **Leggi lo stato attuale** del tema: gli oggetti di `architecture/` che lo riguardano, le open question e le change request aperte, la roadmap, le Request da cui il tema deriva. Se un ADR ha già deciso il punto, riferiscilo prima di proporre altro
-2. **Descrivi il target e il suo valore.** Per un cambiamento su più oggetti scrivi una Architecture Vision, che l'umano approva prima del seguito, e registra l'esito delle Request da cui deriva
+2. **Descrivi il target e il suo valore.** Per un cambiamento su più oggetti scrivi una Architecture Vision, che l'umano approva prima del seguito. Quando il tema deriva da una Request, la Vision esiste di solito già, perché il triage assegna ogni Request entro pochi minuti dal deposito (§Le Request di una Vision)
 3. **Descrivi com'è oggi** la sola parte che cambia. Una descrizione dell'intero sistema ripeterebbe il codice
 4. **Descrivi come sarà**, in un requirement, in un processo di `landscape/` o in una capability, e la distanza da oggi. Un cambiamento con una Vision raccoglie le due descrizioni e la distanza nel Definition Document
 5. **Registra ogni decision** in un ADR, con le alternative scartate e il motivo. Un punto non deciso diventa una open question
 6. **Proponi i work package**, cioè i record della roadmap. Per ognuno mostra prima i fattori contro: i work package già aperti, quelli sulla stessa area e le domande senza risposta. L'umano conferma ogni record, e dopo la conferma chiedi se preparare subito il work package (§La preparazione di un work package confermato)
 
 Le fasi non sono turni: quando una risposta dell'umano cambia un oggetto già scritto, correggi l'oggetto. Committa un gruppo di oggetti legati appena è completo, come prescrive `write-object`.
+
+## Le Request di una Vision
+
+**Ogni Request appartiene alla Vision del primo link nella sua cella Esito**, e la chat che lavora su una Request sviluppa quella Vision: aggiunge le sezioni che mancano, senza chiedere all'umano un esito per la singola Request.
+
+- **quando la Vision scelta dal triage non è quella giusta**, sposta la Request: sostituisci il link nella riga, e aggiorna il field `requests` e la sezione `## Le Request` di tutte e due le Vision, in un solo commit
+- **quando una Request non serve**, proponi all'umano lo scarto con il motivo. Dopo il suo sì la riga passa a `discarded`, e il motivo segue il link
 
 ## La preparazione di un work package confermato
 
