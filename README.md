@@ -377,7 +377,7 @@ loom-architect-plugin/scripts/judge-request.py enqueue --project <id> --projects
 - non ha una Vision, oppure ne ha una i cui punti non si possono leggere
 - ha una modifica non committata
 
-Una Request già giudicata può ricevere un giudizio nuovo, che sostituisce il precedente. Un punto che il primo giudizio ha lasciato aperto nella Vision impedisce al secondo di trovare piccola la Request, finché qualcuno non lo copre.
+Una Request già giudicata può ricevere un giudizio nuovo, che sostituisce il precedente. Un punto aperto che nomina la Request in «Serve a» impedisce al giudizio nuovo di trovarla piccola, finché qualcuno non lo copre.
 
 ### Le due conversazioni
 
@@ -411,7 +411,7 @@ L'ultima riga dell'output del job riporta l'esito:
 | Esito | Significato |
 | --- | --- |
 | `approved` | la Request è piccola. Il requirement è nel progetto che descrive la feature, la cella Esito riporta `approve <AAAA-MM-GG>, regola di ADR94`, e il lavoro è accodato in quel progetto |
-| `not-small` | la Request resta `taken`. La sua sezione riporta le condizioni false, e la Vision riceve i punti |
+| `not-small` | la Request resta `taken`. La sua sezione riporta le condizioni false, e la Vision riceve i punti ancora senza risposta |
 | `discard-proposed` | la Request è inutile o già soddisfatta: la riga passa a `proposed`, e lo scarto aspetta la risposta dell'umano |
 | `refused` | un hook ha rifiutato i testi anche dopo le correzioni, e i file sono quelli di prima |
 | `changed` | la riga o la sezione della Request è cambiata durante il giudizio, e il comando non ha scritto niente |
@@ -421,6 +421,7 @@ L'ultima riga dell'output del job riporta l'esito:
 - **i file vengono scritti alla fine**, quando nessuno contiene una modifica non committata di un'altra session. Il comando attende fino a 10 minuti, poi termina con exit code 1 senza scrivere
 - **un file della feature che non esiste** viene creato con lo status `approved`, che deriva dalla stessa regola dell'approvazione. Un file esistente conserva il proprio status
 - **un punto già presente in una Vision** riceve la Request in «Serve a», e non viene scritto una seconda volta
+- **un punto nuovo a cui il requirement proposto risponde** viene scritto soltanto quando la Request è piccola, con il link al requirement. Negli altri casi il requirement non esiste, e il punto aperto renderebbe non piccola la Request in ogni giudizio successivo
 
 Il blocco `### Giudizio` nella sezione della Request è descritto in `formats/request-for-architecture-work.md`.
 

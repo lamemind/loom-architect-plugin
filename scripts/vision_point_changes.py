@@ -13,10 +13,10 @@ from work_request import WorkRequest
 
 class VisionPointChanges:
     """`needed_points` are open points of the project that the Request needs. A proposed row whose question is already
-    there becomes one of them."""
+    there becomes one of them. An answered question does the same, but it never adds a row."""
 
     def __init__(self, project_id: str, work_request: WorkRequest, needed_points: Sequence[OpenPoint],
-                 proposed_rows: Sequence[PointRow]):
+                 proposed_rows: Sequence[PointRow], answered_questions: Sequence[str] = ()):
         self.project_root: Path = work_request.project_root
         self.request_id = work_request.request_id
         self.own_vision = work_request.vision_path
@@ -24,11 +24,11 @@ class VisionPointChanges:
         self.new_rows = []
         project_points = open_points(Project(project_id, self.project_root), FileReader())
         for proposed_row in proposed_rows:
-            same_point = next((point for point in project_points if point.asks(proposed_row.question)), None)
-            if same_point:
+            if same_point := point_that_asks(project_points, proposed_row.question):
                 self.needed_points.append(same_point)
             else:
                 self.new_rows.append(proposed_row)
+        self.needed_points += filter(None, (point_that_asks(project_points, question) for question in answered_questions))
 
     def vision_files(self) -> list[RepositoryFile]:
         """The files that can change, read now."""
@@ -45,6 +45,10 @@ class VisionPointChanges:
                     new_text = with_needing_request(new_text, needed_point, self.request_id)
             found_changes.append(FileChange(vision_file, new_text))
         return [vision_change for vision_change in found_changes if not vision_change.is_empty]
+
+
+def point_that_asks(project_points: Sequence[OpenPoint], question: str) -> OpenPoint | None:
+    return next((open_point for open_point in project_points if open_point.asks(question)), None)
 
 
 def object_cell(changed_object: str) -> str:

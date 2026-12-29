@@ -205,17 +205,20 @@ class JudgmentRecord:
     def point_changes(self, examined_request: ExaminedRequest, requirement: PlacedRequirement | None = None
                       ) -> VisionPointChanges:
         """The open points that the Request needs, and the rows of the new ones, which its own Vision receives. Only the
-        requirement of a small Request answers a point."""
+        requirement of a small Request answers a point. Without it, a new point that the proposal answers gets no row:
+        left open, it would make every later judgment find the Request not small."""
         proposal = examined_request.proposal
+        answered_questions = [] if requirement else [
+            new_point.question for new_point in proposal.new_points if new_point.is_answered]
         needed_points = [self.conditions.listed_points[point_number - 1] for point_number in proposal.existing_points]
         covering_link = requirement.link_from(self.project_root / VISIONS_FOLDER, self.project_id) if requirement else ""
         proposed_rows = [
             *(PointRow(single_line(new_point.question), object_cell(new_point.changed_object),
                        self.work_request.request_id, covering_link if new_point.is_answered else "")
-              for new_point in proposal.new_points),
+              for new_point in proposal.new_points if requirement or not new_point.is_answered),
             *(PointRow(quoted(blocking_point.question), self.requirement_file_cell(proposal), self.work_request.request_id)
               for blocking_point in examined_request.blocking_points)]
-        return VisionPointChanges(self.project_id, self.work_request, needed_points, proposed_rows)
+        return VisionPointChanges(self.project_id, self.work_request, needed_points, proposed_rows, answered_questions)
 
     def requirement_file_cell(self, proposal: RequestProposal) -> str:
         requirement = proposal.requirements[0]
