@@ -48,7 +48,8 @@ Le fasi non sono turni: quando una risposta dell'umano cambia un oggetto già sc
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/scripts/judge-request.py" enqueue --project <id> --projects ~/.claude/*/loom-projects.json \
   --shared <la cartella architecture/ degli oggetti comuni> --shuttle-home ~/.claude/*/shuttle \
-  --user-file ~/.claude/*/loom-works-user.json RQ<n>
+  --user-file ~/.claude/*/loom-works-user.json --project-settings .claude/loom-works.json \
+  --orchestrator-states .claude/loom/orchestrator RQ<n>
 ```
 
 - **exit code 0**: riporta all'umano il nome del job, e non aspettarne la fine. Una Request piccola riceve l'action `approve` nella cella Esito. Una Request non piccola resta `taken`, e il blocco `### Giudizio` della sua sezione riporta le condizioni false: il lavoro prosegue in chat, dalla Vision. Uno scarto proposto aspetta la risposta dell'umano

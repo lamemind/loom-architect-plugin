@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from activity_models import activity_setting
-from delivery_job import missing_delivery_reason
+from delivery_job import DeliveryOptions, missing_delivery_reason
 from judgment_conversations import ArchitectConversation, ReaderConversation, examination_message
 from judgment_record import JudgmentRecord
 from project_files import FileReader, Project
@@ -38,14 +38,15 @@ def judgment_refusal(work_request: WorkRequest) -> str:
 
 class RequestJudgment:
     def __init__(self, work_request: WorkRequest, project_id: str, projects: dict[str, str], shared_folder: Path,
-                 user_file: Path | None, shuttle_home: Path, registry_path: Path):
+                 shuttle_home: Path, delivery_options: DeliveryOptions):
+        user_file = delivery_options.user_file
         self.work_request = work_request
         self.projects = projects
         self.shared_folder = shared_folder
         self.listed_points = open_points(Project(project_id, work_request.project_root), FileReader())
         self.may_discard = REJECTED_DISCARD_ACTION not in action_names(work_request.outcome_text)
         conditions = RequestConditions(project_id, work_request.request_id, projects, self.listed_points)
-        self.record = JudgmentRecord(work_request, conditions, shuttle_home, registry_path)
+        self.record = JudgmentRecord(work_request, conditions, shuttle_home, delivery_options)
         self.architect = ArchitectConversation(
             work_request.project_root, shared_folder, projects, f"giudizio · {work_request.request_id}",
             activity_setting(ARCHITECT_ACTIVITY, user_file), len(self.listed_points), self.may_discard)

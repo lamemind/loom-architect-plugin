@@ -26,10 +26,12 @@ class DeliveryProgress:
     """- `outcome` is the first word of the last line of the job, `started` while it works, or `interrupted`
     - `base_commits` are the last commits from before the first job, by the folder of their repository
     - `delivery` holds only the steps that git confirms, and the reason of the one that failed
+    - `approval_number` says which approval of the Request the job works on: a later one begins from the first job
     - `change_request` is the path of the blocking one: with it no other job starts by itself
     """
     request: str
     attempt: int
+    approval_number: int = 0
     outcome: str = STARTED_OUTCOME
     reason: str = ""
     session: str = ""

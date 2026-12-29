@@ -2,13 +2,14 @@
 """Judges whether a Request is small, i.e. whether it can be realized without the human, and writes the outcome.
 
 Usage:
-  judge-request.py enqueue --project <id> --projects <registry.json> --shared <folder> [--user-file <file>]
-                           [--shuttle-home <folder>] <request>
-  judge-request.py run --project <id> --projects <registry.json> --shared <folder> [--user-file <file>] <request>
+  judge-request.py enqueue --project <id> --projects <registry.json> --shared <folder> --project-settings <path>
+                           --orchestrator-states <path> [--user-file <file>] [--shuttle-home <folder>] <request>
+  judge-request.py run <the same options, without --shuttle-home> <request>
 
 <request> is `RQ<n>`, or `architecture/architecture-work-requests.md#RQ<n>`. --projects is the registry, a JSON file with
 the key `projects`, id -> root. --shared is the folder `architecture/` with the objects common to several projects.
 --user-file holds the model and the effort that the user chose for the activities `request-judgment` and `blind-reader`.
+--project-settings and --orchestrator-states are for the job that realizes an approved Request (deliver-request.py).
 
 `enqueue` writes one job in the lane `triage` of the queue of the shuttle: --shuttle-home, or $LOOM_SHUTTLE_HOME. The
 lane runs one job at a time in a repository, and the triages write the same files. It writes nothing for a Request that
@@ -53,9 +54,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves out the fo
 
 from conversation import ConversationError  # noqa: E402
 from delegation import InvalidDelegation, load_projects  # noqa: E402
+from delivery_job import DeliveryOptions  # noqa: E402
 from job_queue import (  # noqa: E402
-    WrongUsage, absolute_path, check_shuttle_home, requests_of_jobs, slug_text, unfinished_jobs, utc_stamp, write_job,
-    write_spent_tokens,
+    WrongUsage, absolute_path, check_shuttle_home, project_path, requests_of_jobs, slug_text, unfinished_jobs, utc_stamp,
+    write_job, write_spent_tokens,
 )
 from repository_file import InvalidRequest, RequestChanged  # noqa: E402
 from request_examination import FormRefused  # noqa: E402
@@ -80,6 +82,11 @@ def project_root_of(arguments: argparse.Namespace) -> Path:
     return Path(projects[arguments.project_id]).resolve()
 
 
+def delivery_options_of(arguments: argparse.Namespace) -> DeliveryOptions:
+    return DeliveryOptions(arguments.projects, arguments.project_settings, arguments.orchestrator_states,
+                           arguments.user_file)
+
+
 def judgment_job(work_request: WorkRequest, arguments: argparse.Namespace) -> dict:
     return {
         "kind": "command",
@@ -87,9 +94,8 @@ def judgment_job(work_request: WorkRequest, arguments: argparse.Namespace) -> di
         "cwd": str(work_request.project_root),
         "timeout_seconds": TIMEOUT_SECONDS,
         "command": [
-            str(Path(__file__).resolve()), "run", "--project", arguments.project_id, "--projects", str(arguments.projects),
-            "--shared", str(arguments.shared), *(["--user-file", str(arguments.user_file)] if arguments.user_file else []),
-            work_request.request_address,
+            str(Path(__file__).resolve()), "run", "--project", arguments.project_id, "--shared", str(arguments.shared),
+            *delivery_options_of(arguments).command_arguments(), work_request.request_address,
         ],
         "label": f"giudizio · {arguments.project_id}/{work_request.request_id}",
     }
@@ -120,7 +126,7 @@ def run_judgment(arguments: argparse.Namespace) -> int:
         return 0
     shuttle_home = Path(run_folder).resolve().parent.parent  # the folder of a job is <home>/runs/<id>
     judgment = RequestJudgment(work_request, arguments.project_id, load_projects(arguments.projects), arguments.shared,
-                               arguments.user_file, shuttle_home, arguments.projects)
+                               shuttle_home, delivery_options_of(arguments))
     try:
         print(judgment.judge())
     except FormRefused as error:
@@ -137,6 +143,8 @@ def parse_arguments() -> argparse.Namespace:
     shared_arguments.add_argument("--project", required=True, dest="project_id", metavar="ID")
     shared_arguments.add_argument("--projects", type=absolute_path, required=True, metavar="REGISTRY")
     shared_arguments.add_argument("--shared", type=absolute_path, required=True, metavar="FOLDER")
+    shared_arguments.add_argument("--project-settings", type=project_path, required=True, metavar="PATH")
+    shared_arguments.add_argument("--orchestrator-states", type=project_path, required=True, metavar="PATH")
     shared_arguments.add_argument("--user-file", type=absolute_path, metavar="FILE",
                                   help="the model and the effort that the user chose for the activities")
     shared_arguments.add_argument("request", help="the Request, as its id or its address")

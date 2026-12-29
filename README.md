@@ -364,7 +364,8 @@ Exit code di `record`: **0** riga conclusa · **1** un guasto, un oggetto che no
 
 ```bash
 loom-architect-plugin/scripts/judge-request.py enqueue --project <id> --projects <registry.json> \
-  --shared <architecture-folder> --shuttle-home <shuttle-folder> [--user-file <choices.json>] RQ3
+  --shared <architecture-folder> --shuttle-home <shuttle-folder> [--user-file <choices.json>] \
+  --project-settings <settings-path> --orchestrator-states <states-path> RQ3
 ```
 
 **Questa versione rifiuta ogni Request**, perché non contiene ancora `scripts/deliver-request.py`, lo script che realizza una Request piccola. Senza lo script un'approvazione non produrrebbe nessun lavoro. Il rifiuto non avvia conversazioni e non scrive niente.

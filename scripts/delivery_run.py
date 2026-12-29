@@ -5,16 +5,17 @@ change request says so, and no other job starts by itself.
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 
 from approved_request import ApprovalLost, ApprovedRequest
 from blocking_request import write_blocking_request
 from conversation import ConversationError
 from delivery_conversation import WRITING_PERMISSION_MODE
-from delivery_progress import DeliveryProgress, FailedJob, read_progress
+from delivery_executions import reached_progress
+from delivery_job import DeliveryOptions
+from delivery_progress import DeliveryProgress, FailedJob
 from delivery_record import DeliveryRecord
-from job_queue import project_permission_mode, write_spent_tokens
+from job_queue import WrongUsage, project_permission_mode, write_spent_tokens
 from judgment_conversations import single_line
 from orchestrator_states import open_orchestrator
 from repository_file import FormRefused, InvalidRequest
@@ -25,40 +26,44 @@ MAX_REASON_LENGTH = 1000
 JOB_FAULTS = (ConversationError, FormRefused, InvalidRequest, OSError)
 
 
-@dataclass(frozen=True)
-class ProjectOptions:
-    """The paths start from the root of a project."""
-    settings_path: str
-    states_folder: Path
-    user_file: Path | None
-
-
 class DeliveryRun:
     """`previous_run` is the folder of the last job on the same Request, which this one resumes, if there is one."""
 
-    def __init__(self, request: ApprovedRequest, projects: dict[str, str], project_options: ProjectOptions, run_folder: Path,
+    def __init__(self, request: ApprovedRequest, projects: dict[str, str], delivery_options: DeliveryOptions, run_folder: Path,
                  attempt: int, previous_run: Path | None):
         self.request = request
         self.projects = projects
-        self.project_options = project_options
+        self.delivery_options = delivery_options
         self.run_folder = run_folder
-        earlier_progress = read_progress(previous_run) if previous_run else None
-        self.progress = (earlier_progress.following(attempt) if earlier_progress
+        self.earlier_progress = reached_progress(previous_run, request.request_name) if previous_run else None
+        self.progress = (self.earlier_progress.following(attempt) if self.earlier_progress
                          else DeliveryProgress(request.request_name, attempt))
+        self.progress.approval_number = request.approval_number
         self.record = DeliveryRecord(request.request_name, projects)
 
     def execute(self) -> str:
         """Works, and returns the last line of the output. A fault is recorded as a failed job and raised again."""
+        self.progress.save(self.run_folder)
         if refusal_reason := self.request.refusal_reason():
             return self.conclude("skipped", refusal_reason)
         place = self.request.requirement_place()
-        if orchestrator_name := open_orchestrator(place.project_id, self.projects, self.project_options.states_folder):
+        if orchestrator_name := open_orchestrator(place.project_id, self.projects, Path(self.delivery_options.states_path)):
             return self.conclude("waiting", f"the orchestrator of {orchestrator_name} has open work in {place.project_id}")
-        permission_mode = project_permission_mode(place.project_root, self.project_options.settings_path)
+        permission_mode = project_permission_mode(place.project_root, self.delivery_options.settings_path)
         if permission_mode != WRITING_PERMISSION_MODE:  # another job would find the same mode
             return self.conclude_failure(f"the permission mode of {place.project_id} is {permission_mode}, and the work "
                                          f"needs {WRITING_PERMISSION_MODE}", is_last=True)
         return self.with_recorded_faults(self.deliver)
+
+    def report_failure(self) -> str:
+        """Writes the change request that the last job could not write, because the shuttle stopped it or its write failed.
+        Returns the last line of the output."""
+        if refusal_reason := self.request.refusal_reason():
+            return self.conclude("skipped", refusal_reason)
+        if not self.progress.failed_jobs:
+            raise WrongUsage("no failed job to report")
+        self.progress.session = self.earlier_progress.session
+        return self.with_change_request(self.conclude("failed", self.progress.failed_jobs[-1].reason))
 
     def with_recorded_faults(self, delivering_step: Callable[[], str]) -> str:
         try:
@@ -75,7 +80,7 @@ class DeliveryRun:
             raise
 
     def deliver(self) -> str:
-        delivery = RequestDelivery(self.request, self.projects, self.project_options.user_file, self.run_folder,
+        delivery = RequestDelivery(self.request, self.projects, self.delivery_options.user_file, self.run_folder,
                                    self.progress, self.record)
         try:
             delivery.execute()
@@ -108,6 +113,9 @@ class DeliveryRun:
         last_line = self.conclude("failed", reason)
         if not is_last and self.progress.attempt < LAST_ATTEMPT:
             return last_line
+        return self.with_change_request(last_line)
+
+    def with_change_request(self, last_line: str) -> str:
         print(last_line)
         place = self.request.requirement_place()
         self.progress.change_request = write_blocking_request(

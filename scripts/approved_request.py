@@ -14,7 +14,7 @@ from judgment_conversations import ChangedObject
 from repository_file import InvalidRequest, RepositoryFile
 from request_conditions import VIEWPOINTS_FOLDER
 from requirement_file import SATISFIED_STATE, STATE_COLUMN, TEXT_COLUMN, requirement_cells, verification_text
-from work_request import ARCHITECTURE_FOLDER, WorkRequest, is_approved, request_section
+from work_request import APPROVE_ACTION, ARCHITECTURE_FOLDER, WorkRequest, action_names, is_approved, request_section
 
 REQUEST_NAME = re.compile(r"([\w.-]+)·(RQ[1-9]\d*)")
 REQUIREMENT_LINK = re.compile(r"\]\(([^)#\s]*requirements/[^)#\s/]+\.md)#(R\d+)\)")
@@ -60,8 +60,14 @@ class ApprovedRequest:
 
     def refusal_reason(self) -> str:
         """Why nobody can realize the Request now; empty when somebody can."""
-        if reason := self.work_request.unavailable_reason("taken"):
-            return reason
+        return self.work_request.unavailable_reason("taken") or self.approval_refusal()
+
+    def rejection_refusal(self) -> str:
+        """Why the human cannot reject the work, delivered or only approved; empty when they can."""
+        expected_status = "closed" if self.work_request.status == "closed" else "taken"
+        return self.work_request.unavailable_reason(expected_status) or self.approval_refusal()
+
+    def approval_refusal(self) -> str:
         if not is_approved(self.work_request.outcome_text):
             return "it is not approved"
         try:
@@ -70,6 +76,11 @@ class ApprovedRequest:
             return str(error)
         return "" if requirement_cells(place.read_file().original_text, place.requirement_id) else (
             f"{place.relative_path} has no {place.requirement_id}")
+
+    @property
+    def approval_number(self) -> int:
+        """How many times the Request was approved: unlike a date, it tells apart two approvals of one day."""
+        return action_names(self.work_request.outcome_text).count(APPROVE_ACTION) if self.work_request.request_row else 0
 
     def requirement_place(self) -> RequirementPlace:
         """The requirement that the row links, the last one when a judgment has added another."""

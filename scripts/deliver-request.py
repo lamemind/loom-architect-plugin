@@ -2,8 +2,11 @@
 """Realizes a small Request that is approved, from its requirement to the published version, without the human.
 
 Usage:
+  deliver-request.py enqueue --projects <registry.json> --project-settings <path> --orchestrator-states <path>
+                             [--user-file <file>] [--shuttle-home <folder>] [--dry-run]
+                             (--project <id> RQ<n> | --every-project)
   deliver-request.py run --projects <registry.json> --project-settings <path> --orchestrator-states <path>
-                         [--user-file <file>] [--attempt 1|2] [--previous-run <id>] <project>·RQ<n>
+                         [--user-file <file>] [--attempt 1|2] [--previous-run <id>] [--report-failure] <project>·RQ<n>
 
 --projects is the registry, a JSON file with the key `projects`, id -> root. The other two paths start from the root of a
 project:
@@ -12,7 +15,19 @@ project:
 --orchestrator-states  the folder with the states of the orchestrators (orchestrator_states.py)
 --user-file holds the model and the effort that the user chose for the activity `request-delivery`.
 --attempt is 2 for the job that follows a failed one, and the last. --previous-run is the execution that the job resumes:
-the last one on the same Request, whether it failed, waited or was interrupted.
+the last one on the same Request, whether it failed, waited or was interrupted. With --report-failure the job only writes
+the change request, which the execution of --previous-run could not write.
+
+`enqueue` writes jobs in the lane `default` of the queue of the shuttle: --shuttle-home, or $LOOM_SHUTTLE_HOME.
+
+- --every-project is the recurring command, and finds the approved Requests whose work is not in the queue, running or
+  delivered. The last execution says which job follows (delivery_queue.py): the first, the same again when it waited or
+  was interrupted, the second at least one hour after a failure, or the change request alone when the shuttle stopped
+  the second. A Request that an orchestrator keeps waiting, or that waits for the decision on its change request,
+  receives no job, and the output says why
+- a named Request begins again from the first job, also after the change request, and without repeating what is already
+  published. Whoever executes the decision on the change request runs it. The job is written with an orchestrator open
+  too: it ends with `waiting`, and the recurring command enqueues it again
 
 `run` is the job, and works only as a job of the shuttle, in the project of the requirement, which can be another than the
 one of the Request:
@@ -43,8 +58,9 @@ The last line of the output is one of these:
   changed    the Request lost its approval during the work
   skipped    the Request cannot be realized any more, with the reason: no conversation started
 
-Exit codes: 0 the job worked, whatever the outcome · 1 a fault: a conversation, git, or a file that cannot be read, which
-for the Request counts as a failed job · 2 wrong usage · 143 stopped by SIGTERM.
+Exit codes of `run`: 0 the job worked, whatever the outcome · 1 a fault: a conversation, git, or a file that cannot be read, which
+for the Request counts as a failed job · 2 wrong usage · 143 stopped by SIGTERM. Exit codes of `enqueue`: 0 jobs written
+or listed, also none · 2 nothing written.
 """
 
 import argparse
@@ -57,8 +73,27 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves out the fo
 
 from approved_request import ApprovedRequest  # noqa: E402
 from delegation import InvalidDelegation, load_projects  # noqa: E402
-from delivery_run import JOB_FAULTS, LAST_ATTEMPT, DeliveryRun, ProjectOptions  # noqa: E402
-from job_queue import WrongUsage, absolute_path  # noqa: E402
+from delivery_job import ATTEMPT_OPTION, PREVIOUS_RUN_OPTION, REPORT_OPTION, DeliveryOptions  # noqa: E402
+from delivery_queue import DeliveryQueue  # noqa: E402
+from delivery_run import JOB_FAULTS, LAST_ATTEMPT, DeliveryRun  # noqa: E402
+from job_queue import WrongUsage, absolute_path, check_shuttle_home, project_path  # noqa: E402
+
+
+def delivery_options_of(arguments: argparse.Namespace) -> DeliveryOptions:
+    return DeliveryOptions(arguments.projects, arguments.project_settings, arguments.orchestrator_states,
+                           arguments.user_file)
+
+
+def enqueue_deliveries(arguments: argparse.Namespace) -> int:
+    check_shuttle_home(arguments.shuttle_home)
+    if arguments.every_project == bool(arguments.project_id) or bool(arguments.project_id) != bool(arguments.request):
+        raise WrongUsage("name a Request with --project <id> RQ<n>, or use --every-project alone")
+    delivery_queue = DeliveryQueue(load_projects(arguments.projects), arguments.shuttle_home, delivery_options_of(arguments),
+                                   arguments.dry_run)
+    job_count = (delivery_queue.enqueue_every_project() if arguments.every_project
+                 else delivery_queue.enqueue_named(arguments.project_id, arguments.request))
+    print(f"deliver-request enqueue: {job_count} jobs{' (dry run)' if arguments.dry_run else ''}")
+    return 0
 
 
 def run_delivery(arguments: argparse.Namespace) -> int:
@@ -70,16 +105,12 @@ def run_delivery(arguments: argparse.Namespace) -> int:
     if previous_run and not previous_run.is_dir():
         raise WrongUsage(f"no execution {arguments.previous_run}")
     projects = load_projects(arguments.projects)
-    project_options = ProjectOptions(arguments.project_settings, Path(arguments.orchestrator_states), arguments.user_file)
-    print(DeliveryRun(ApprovedRequest(arguments.request, projects), projects, project_options, run_folder,
-                      arguments.attempt, previous_run).execute())
+    if arguments.report_failure and not previous_run:
+        raise WrongUsage(f"{REPORT_OPTION} goes with {PREVIOUS_RUN_OPTION}")
+    delivery_run = DeliveryRun(ApprovedRequest(arguments.request, projects), projects, delivery_options_of(arguments),
+                               run_folder, arguments.attempt, previous_run)
+    print(delivery_run.report_failure() if arguments.report_failure else delivery_run.execute())
     return 0
-
-
-def relative_path(path_text: str) -> str:
-    if Path(path_text).is_absolute() or ".." in Path(path_text).parts:
-        raise argparse.ArgumentTypeError(f"not a path from the root of a project: {path_text}")
-    return path_text
 
 
 def execution_id(id_text: str) -> str:
@@ -89,18 +120,32 @@ def execution_id(id_text: str) -> str:
 
 
 def parse_arguments() -> argparse.Namespace:
+    registry_arguments = argparse.ArgumentParser(add_help=False)
+    registry_arguments.add_argument("--projects", type=absolute_path, required=True, metavar="REGISTRY")
+    job_arguments = argparse.ArgumentParser(add_help=False, parents=[registry_arguments])
+    job_arguments.add_argument("--project-settings", type=project_path, required=True, metavar="PATH")
+    job_arguments.add_argument("--orchestrator-states", type=project_path, required=True, metavar="PATH")
+    job_arguments.add_argument("--user-file", type=absolute_path, metavar="FILE",
+                               help="the model and the effort that the user chose for the activity")
+    queue_arguments = argparse.ArgumentParser(add_help=False)
+    queue_arguments.add_argument("--shuttle-home", type=absolute_path, default=os.environ.get("LOOM_SHUTTLE_HOME"))
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    run_parser = commands.add_parser("run")
-    run_parser.add_argument("--projects", type=absolute_path, required=True, metavar="REGISTRY")
-    run_parser.add_argument("--project-settings", type=relative_path, required=True, metavar="PATH")
-    run_parser.add_argument("--orchestrator-states", type=relative_path, required=True, metavar="PATH")
-    run_parser.add_argument("--user-file", type=absolute_path, metavar="FILE",
-                            help="the model and the effort that the user chose for the activity")
-    run_parser.add_argument("--attempt", type=int, choices=range(1, LAST_ATTEMPT + 1), default=1)
-    run_parser.add_argument("--previous-run", type=execution_id, metavar="ID")
+    enqueue_parser = commands.add_parser("enqueue", parents=[job_arguments, queue_arguments])
+    enqueue_parser.add_argument("--project", default="", dest="project_id", metavar="ID")
+    enqueue_parser.add_argument("--every-project", action="store_true",
+                                help="every approved Request whose work has not started, or must start again")
+    enqueue_parser.add_argument("--dry-run", action="store_true")
+    enqueue_parser.add_argument("request", nargs="?", default="", help="the Request, as its id or its address")
+    run_parser = commands.add_parser("run", parents=[job_arguments])
+    run_parser.add_argument(ATTEMPT_OPTION, type=int, choices=range(1, LAST_ATTEMPT + 1), default=1)
+    run_parser.add_argument(PREVIOUS_RUN_OPTION, type=execution_id, metavar="ID")
+    run_parser.add_argument(REPORT_OPTION, action="store_true")
     run_parser.add_argument("request", help="the Request, as <project>·RQ<n>")
     return parser.parse_args()
+
+
+COMMANDS = {"enqueue": enqueue_deliveries, "run": run_delivery}
 
 
 def main() -> int:
@@ -108,14 +153,15 @@ def main() -> int:
     sys.stdout.reconfigure(line_buffering=True)  # the human reads the log of a job that is still running
     # As an exception, the signal of the shuttle still lets the changes and the commits already made be undone.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    is_enqueue = arguments.command == "enqueue"
     try:
-        return run_delivery(arguments)
+        return COMMANDS[arguments.command](arguments)
     except WrongUsage as error:
         print(f"deliver-request {arguments.command}: {error}", file=sys.stderr)
         return 2
     except (*JOB_FAULTS, InvalidDelegation) as error:
         print(f"deliver-request {arguments.command}: {error}", file=sys.stderr)
-        return 1
+        return 2 if is_enqueue else 1
 
 
 if __name__ == "__main__":

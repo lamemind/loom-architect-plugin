@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from delivery_job import hold_delivery
+from delivery_job import DeliveryOptions, hold_delivery
 from job_queue import HeldJob
 from joint_commits import MAX_WRITES, commit_together, hook_refusal, wait_for_commits
 from judgment_conversations import RequestProposal, single_line
@@ -73,11 +73,12 @@ class JudgmentRecord:
     `conditions` holds the project of the Request, the registry and the points that the architect received.
     """
 
-    def __init__(self, work_request: WorkRequest, conditions: RequestConditions, shuttle_home: Path, registry_path: Path):
+    def __init__(self, work_request: WorkRequest, conditions: RequestConditions, shuttle_home: Path,
+                 delivery_options: DeliveryOptions):
         self.work_request = work_request
         self.conditions = conditions
         self.shuttle_home = shuttle_home
-        self.registry_path = registry_path
+        self.delivery_options = delivery_options
         self.project_id = conditions.request_project
         self.project_root = work_request.project_root
         self.request_name = f"{self.project_id}·{work_request.request_id}"
@@ -129,7 +130,7 @@ class JudgmentRecord:
         else:
             commits = [([requirement_change], f"requirement: {requirement.requirement_id} from {self.request_name}"),
                        (request_changes, approval_message)]
-        held_job = hold_delivery(self.shuttle_home, requirement.project_root, self.request_name, self.registry_path)
+        held_job = hold_delivery(self.shuttle_home, requirement.project_root, self.request_name, self.delivery_options)
         try:
             self.commit_together(commits, requirement, held_job)
         finally:

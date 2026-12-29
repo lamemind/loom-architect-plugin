@@ -3,6 +3,7 @@
 A job is a file of `<home>/queue`, which the shuttle moves to `<home>/runs/<id>/job.json` when it launches it.
 """
 
+import argparse
 import json
 import re
 from datetime import datetime, timezone
@@ -18,6 +19,13 @@ class WrongUsage(Exception):
 
 def absolute_path(path_text: str) -> Path:
     return Path(path_text).expanduser().resolve()
+
+
+def project_path(path_text: str) -> str:
+    """The argument of a command that names a path from the root of any project."""
+    if Path(path_text).is_absolute() or ".." in Path(path_text).parts:
+        raise argparse.ArgumentTypeError(f"not a path from the root of a project: {path_text}")
+    return path_text
 
 
 def read_json_object(json_path: Path) -> dict:
