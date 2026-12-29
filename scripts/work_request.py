@@ -6,13 +6,12 @@ formats/request-for-architecture-work.md.
 """
 
 import re
-import time
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
 from change_request import RequestFile, open_fences
-from repository_file import LOCK_ATTEMPTS, InvalidRequest, RequestChanged
+from repository_file import InvalidRequest, RequestChanged
 
 WORK_REQUESTS_PATH = "architecture/architecture-work-requests.md"
 REQUEST_ADDRESS = re.compile(rf"^(?:(?:architecture/)?{re.escape(Path(WORK_REQUESTS_PATH).name)}#)?(RQ[1-9]\d*)$")
@@ -26,7 +25,11 @@ CONCLUDED_STATUSES = ("taken", "closed", "discarded")
 ARCHITECTURE_FOLDER = Path(WORK_REQUESTS_PATH).parent
 OBJECT_ID = re.compile(r"[A-Z]+\d+(?=-)")
 SOLUTION_LABEL = re.compile(r"^\*\*Soluzione\*\*:(.*?)(?=^\*\*Testi da scrivere\*\*:|\Z)", re.MULTILINE | re.DOTALL)
-VISION_LINK = re.compile(r"\]\(architecture-visions/")
+VISION_LINK = re.compile(r"\]\((architecture-visions/[^)#\s]+)")
+APPROVE_ACTION = "approve"
+APPROVED_ACTIONS = (APPROVE_ACTION, "delivered")
+REJECTED_DISCARD_ACTION = "discard rejected"
+ACTION_ENTRY = re.compile(r"(?:^| · )([a-z][a-z ]*) \d{4}-\d{2}-\d{2}(?=,| · |$)")
 SESSION_LABEL = re.compile(r"^\*\*Conversazione\*\*: `([^`]+)`", re.MULTILINE)
 
 
@@ -128,6 +131,16 @@ def action_entry(action_name: str, authorizing_rule: str = "") -> str:
     return ", ".join(filter(None, (f"{action_name} {date.today().isoformat()}", reason_cell(authorizing_rule))))
 
 
+def action_names(outcome_text: str) -> list[str]:
+    """The actions that a cell Esito records, from the first one."""
+    return ACTION_ENTRY.findall(outcome_text)
+
+
+def is_approved(outcome_text: str) -> bool:
+    """Whether a small Request can be realized, or is delivered: an action that withdraws the approval follows it."""
+    return action_names(outcome_text)[-1:] in ([action_name] for action_name in APPROVED_ACTIONS)
+
+
 def object_link(project_root: Path, link_path: str) -> str:
     """The link to an object, `<path from architecture/>[#<id inside the file>]`; InvalidRequest when it does not exist.
 
@@ -178,6 +191,12 @@ class WorkRequest(RequestFile):
     @property
     def has_vision(self) -> bool:
         return bool(VISION_LINK.search(self.outcome_text))
+
+    @property
+    def vision_path(self) -> str:
+        """The file of its Vision, from the root of the project; empty when it has none."""
+        link_match = VISION_LINK.search(self.outcome_text)
+        return f"{ARCHITECTURE_FOLDER.as_posix()}/{link_match[1]}" if link_match else ""
 
     @property
     def is_concluded(self) -> bool:
@@ -256,15 +275,15 @@ class WorkRequest(RequestFile):
 
         A commit holds the whole file, so it waits for a session that has written its own row and not committed it yet.
         """
-        for _ in range(LOCK_ATTEMPTS):
-            current_text = self.read_text()
-            if self.own_text(current_text) != self.own_text(self.original_text):
-                raise RequestChanged(f"{self.request_address} changed meanwhile")
-            if current_text == self.committed_text():
-                self.original_text = current_text
-                return
-            time.sleep(1)
-        raise InvalidRequest(f"{self.relative_path} has a change of another session that is not committed")
+        if not self.wait_for_commit():
+            raise InvalidRequest(f"{self.relative_path} has a change of another session that is not committed")
+
+    def reload_committed(self) -> bool:
+        current_text = self.read_text()
+        if self.own_text(current_text) != self.own_text(self.original_text):
+            raise RequestChanged(f"{self.request_address} changed meanwhile")
+        self.original_text = current_text
+        return current_text == self.committed_text()
 
     def assigned_text(self, vision_link: str) -> str:
         """The file with the Request in its Vision, whose link comes before what the cell Esito already holds. The section

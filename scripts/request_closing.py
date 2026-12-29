@@ -2,10 +2,9 @@
 
 from change_request import RequestFile
 from job_queue import WrongUsage
-from work_request import WorkRequest, action_entry, object_link, reason_cell
+from work_request import REJECTED_DISCARD_ACTION, WorkRequest, action_entry, object_link, reason_cell
 
 REFUSED_PROPOSAL_REASON = "l'umano ha respinto la proposta"
-REJECTED_DISCARD_ACTION = "discard rejected"
 
 
 def push_result(request_file: RequestFile) -> str:

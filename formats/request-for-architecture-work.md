@@ -43,6 +43,8 @@ togaf: C220-Part4e §4.2.17 Request for Architecture Work
 
 **Un'idea non diventa direttamente una task**: il triage la assegna a una Vision, chi progetta ne ricava un oggetto di `architecture/`, e la preparazione del work package che realizza l'oggetto crea la task.
 
+**Una Request piccola resta `taken` fino alla consegna**, e la cella Esito riporta il link al requirement e l'action `approve <AAAA-MM-GG>` con la regola che la autorizza. L'approvazione vale finché l'ultima action della cella è `approve` oppure `delivered`: chi la revoca aggiunge un'action, e non cancella la precedente. Un requirement di un altro progetto è scritto `[<progetto>·R<n>](…)`.
+
 **La proposta di uno scarto è una sezione sotto la tabella**, che un comando scrive insieme allo stato `proposed` e rimuove dopo la risposta dell'umano. Non scriverla e non modificarla a mano.
 
 ```markdown
@@ -60,3 +62,29 @@ togaf: C220-Part4e §4.2.17 Request for Architecture Work
 ```
 
 Una sezione con un altro esito è una proposta scritta prima di queste regole: resta nel file come materiale per chi progetta la Vision.
+
+**Il giudizio di una Request è un blocco in testa alla sua sezione**, che un comando scrive e che il giudizio successivo sostituisce. La proposta precedente del triage resta sotto il blocco, con un proprio titolo. Non scrivere e non modificare il blocco a mano.
+
+```markdown
+## RQ1
+
+### Giudizio
+
+- **Data**: <AAAA-MM-GG>
+- **Esito del giudizio**: piccola, con il requirement <link>, oppure non piccola
+- **Conversazioni**: vision architect `<id>`, lettore cieco `<id>`
+- **Condizioni false**:
+  - <la condizione>: <il motivo>
+- **Condizioni non verificate**:
+  - <la condizione che nessuno ha controllato, perché un'altra era già falsa>
+- **Punti `blocking`**:
+  - «<la domanda dell'ultima lettura>», con le due strade, la frase che non risponde e il lavoro da rifare
+- **Punti delegati**:
+  - «<una scelta che spetta a chi realizza il requirement>»
+- **Oggetti dichiarati**:
+  - `<path>` di <progetto>, tipo `<tipo della modifica>`: <che cosa cambia>
+
+### Proposta precedente del triage
+```
+
+Un elenco vuoto non compare. Le parole del lettore cieco sono fra «», e i punti `blocking` sono anche punti aperti della Vision.

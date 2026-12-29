@@ -3,7 +3,9 @@
 import os
 import re
 import subprocess
+import tempfile
 import time
+from collections.abc import Sequence
 from contextlib import suppress
 from pathlib import Path
 from typing import NamedTuple, Self
@@ -54,11 +56,15 @@ class RepositoryFile:
     def wait_for_commit(self) -> bool:
         """Reads the file again until it has no change that nobody has committed; False when another session keeps one."""
         for _ in range(LOCK_ATTEMPTS):
-            self.original_text = self.read_text()
-            if self.original_text == self.committed_text():
+            if self.reload_committed():
                 return True
             time.sleep(1)
         return False
+
+    def reload_committed(self) -> bool:
+        """Reads the file again, and says whether git has committed what it holds."""
+        self.original_text = self.read_text()
+        return self.original_text == self.committed_text()
 
     def check_unchanged(self) -> None:
         if self.read_text() != self.original_text:
@@ -105,12 +111,7 @@ class RepositoryFile:
             self.run_unlocked_git("add", "--intent-to-add", "--", *new_paths)
         completed = self.run_unlocked_git("commit", "--only", "--quiet", "-m", commit_message, "--",
                                           *(changed_file.relative_path for changed_file in changed_files))
-        if completed.returncode == 0:
-            return ""
-        error_text = git_message(completed)
-        if not error_text or LOCK_ERROR.search(error_text) or GIT_ERROR.search(error_text):
-            raise InvalidRequest(f"git did not commit {self.relative_path}: {error_text}")
-        return error_text
+        return refusal_text(completed, self.relative_path)
 
     def push_commit(self) -> str:
         """Pushes the current branch where git is configured to, never by force. Returns why git did not, else ''."""
@@ -123,6 +124,27 @@ class RepositoryFile:
         error_lines = completed.stderr.decode("utf-8", "replace").strip().splitlines() or ["git gave no reason"]
         return next((line for line in error_lines if PUSH_REFUSAL.search(line.strip())), error_lines[-1]).strip()
 
+    def pre_commit_refusal(self, file_changes: Sequence["FileChange"]) -> str:
+        """What the pre-commit hook would say of these changes, all of this repository, else ''. No file changes and
+        nothing is committed: the hook reads an index of its own."""
+        folder_prefix = self.run_git("rev-parse", "--show-prefix").stdout.decode("utf-8").strip()
+        with tempfile.TemporaryDirectory() as index_folder:
+            index_environment = {"GIT_INDEX_FILE": str(Path(index_folder, "index"))}
+            self.run_checked_git("read-tree", "HEAD", environment=index_environment)
+            for changed_file, new_text in file_changes:
+                blob_id = self.run_checked_git("hash-object", "-w", "--stdin", input_text=new_text)
+                self.run_checked_git(
+                    "update-index", "--add", "--cacheinfo", f"100644,{blob_id},{folder_prefix}{changed_file.relative_path}",
+                    environment=index_environment)
+            completed = self.run_git("hook", "run", "--ignore-missing", "pre-commit", environment=index_environment)
+        return refusal_text(completed, self.relative_path)
+
+    def run_checked_git(self, *git_arguments: str, **run_options: object) -> str:
+        completed = self.run_git(*git_arguments, **run_options)
+        if completed.returncode != 0:
+            raise InvalidRequest(f"git {git_arguments[0]} failed: {git_message(completed)}")
+        return completed.stdout.decode("utf-8").strip()
+
     def run_unlocked_git(self, *git_arguments: str) -> subprocess.CompletedProcess:
         """Waits while another session is committing in the same working tree."""
         for _ in range(LOCK_ATTEMPTS):
@@ -132,11 +154,12 @@ class RepositoryFile:
             time.sleep(1)
         return completed
 
-    def run_git(self, *git_arguments: str, timeout: int | None = None) -> subprocess.CompletedProcess:
+    def run_git(self, *git_arguments: str, timeout: int | None = None, input_text: str = "",
+                environment: dict[str, str] | None = None) -> subprocess.CompletedProcess:
         # English for GIT_ERROR, and no prompt: nobody is there to write a password.
-        git_environment = {**os.environ, "LANGUAGE": "en", "GIT_TERMINAL_PROMPT": "0"}
+        git_environment = {**os.environ, "LANGUAGE": "en", "GIT_TERMINAL_PROMPT": "0", **(environment or {})}
         return subprocess.run(["git", *git_arguments], cwd=self.project_root, env=git_environment, capture_output=True,
-                              timeout=timeout)
+                              timeout=timeout, input=input_text.encode("utf-8"))
     # </editor-fold>
 
 
@@ -144,6 +167,47 @@ class FileChange(NamedTuple):
     """A file with the text that a commit gives it."""
     changed_file: RepositoryFile
     new_text: str
+
+    @property
+    def is_empty(self) -> bool:
+        return self.new_text == self.changed_file.original_text
+
+
+def commit_changes(file_changes: Sequence[FileChange], commit_message: str) -> str:
+    """One commit with changes of one repository. Returns what a hook said when it refused the commit, else ''."""
+    (main_file, main_text), *companion_changes = file_changes
+    return main_file.commit_text(main_text, commit_message, *companion_changes)
+
+
+def undo_commit(file_changes: Sequence[FileChange], commit_message: str) -> None:
+    """Brings back, with a new commit, the texts from before a commit of `commit_changes`; nothing when HEAD does not
+    record it. InvalidRequest when somebody changed one of its files since."""
+    recorded_files = [changed_file for changed_file, new_text in file_changes if changed_file.committed_text() == new_text]
+    if not recorded_files:
+        return
+    for changed_file, new_text in file_changes:
+        if changed_file.read_text() != new_text:
+            raise InvalidRequest(f"{changed_file.relative_path} changed after its commit, which cannot be undone")
+    for changed_file, _ in file_changes:
+        if changed_file.original_text:
+            changed_file.write_text(changed_file.original_text)
+        else:
+            changed_file.file_path.unlink()
+    changed_paths = [changed_file.relative_path for changed_file, _ in file_changes]
+    hook_refusal = refusal_text(recorded_files[0].run_unlocked_git(
+        "commit", "--only", "--quiet", "-m", commit_message, "--", *changed_paths), changed_paths[0])
+    if hook_refusal:
+        raise InvalidRequest(f"the commit of {', '.join(changed_paths)} is not undone: {hook_refusal}")
+
+
+def refusal_text(completed: subprocess.CompletedProcess, relative_path: str) -> str:
+    """What a hook said when it refused, else ''; InvalidRequest when it was git that failed."""
+    if completed.returncode == 0:
+        return ""
+    error_text = git_message(completed)
+    if not error_text or LOCK_ERROR.search(error_text) or GIT_ERROR.search(error_text):
+        raise InvalidRequest(f"git did not commit {relative_path}: {error_text}")
+    return error_text
 
 
 def git_message(completed: subprocess.CompletedProcess) -> str:

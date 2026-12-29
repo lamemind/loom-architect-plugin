@@ -11,6 +11,7 @@ from pathlib import Path
 
 from judgment_conversations import ChangedObject, Reading, RequestProposal, single_line
 from project_files import FileReader, Project
+from requirement_file import derived_requirements, reusable_requirement
 from vision_points import OpenPoint, open_points, points_of_request
 from work_package import REQUIREMENTS_FOLDER
 
@@ -79,7 +80,17 @@ class RequestConditions:
         return [
             *(f"il progetto {project_id} non ha ancora `{ARCHITECTURE_INDEX}`" for project_id in projects_without_index),
             *filter(None, map(self.counted_change, proposal.changed_objects)),
+            *self.other_requirements(proposal),
         ]
+
+    def other_requirements(self, proposal: RequestProposal) -> list[str]:
+        """The requirements that already derive from the Request, unless the proposal can replace the only one."""
+        derived = derived_requirements(self.projects, self.request_project, self.request_id)
+        project_ids = {requirement.project for requirement in proposal.requirements}
+        if any(reusable_requirement(derived, project_id) for project_id in project_ids):
+            return []
+        return [f"il requirement {requirement.requirement_id} di {requirement.project} deriva già dalla Request"
+                for requirement in derived]
 
     def counted_change(self, changed_object: ChangedObject) -> str:
         """Why the change concerns another object; empty for the changes that do not count."""
@@ -131,5 +142,5 @@ class RequestConditions:
 def reading_condition(reading: Reading | None) -> Condition:
     if reading is None:
         return Condition(NO_BLOCKING_POINT, None)
-    return condition_without(NO_BLOCKING_POINT, [f"«{single_line(blocking_point.question)}»"
-                                                 for blocking_point in reading.blocking_points])
+    blocking_count = len(reading.blocking_points)
+    return condition_without(NO_BLOCKING_POINT, [f"l'ultima lettura ne ha trovati {blocking_count}"] if blocking_count else [])

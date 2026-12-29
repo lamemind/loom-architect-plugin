@@ -61,16 +61,16 @@ class RequestExamination:
             print(json.dumps(asdict(proposal), indent=1, ensure_ascii=False))
             if proposal.is_discard or self.exclusion_reasons(proposal):
                 return ExaminedRequest(proposal, tuple(readings), None)
-            proposal = self.with_accepted_form(proposal)
+            proposal = self.with_accepted_form(proposal, self.form_refusal)
             reading = self.read_proposal(proposal)
             readings.append(reading)
             if not reading.blocking_points or len(readings) == MAX_READINGS:
                 return ExaminedRequest(proposal, tuple(readings), reading)
             proposal = self.architect.answer_reader(reading.blocking_points)
 
-    def with_accepted_form(self, proposal: RequestProposal) -> RequestProposal:
+    def with_accepted_form(self, proposal: RequestProposal, form_refusal: Callable[[RequestProposal], str]) -> RequestProposal:
         for remaining_corrections in range(MAX_FORM_CORRECTIONS, -1, -1):
-            refusal_text = self.form_refusal(proposal)
+            refusal_text = form_refusal(proposal)
             if not refusal_text:
                 return proposal
             print(f"texts refused, {remaining_corrections} corrections left:\n{refusal_text}")

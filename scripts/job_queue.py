@@ -48,10 +48,24 @@ def slug_text(plain_text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", plain_text.lower()).strip("-")
 
 
+class HeldJob:
+    """A job written in the folder of the queue, which the shuttle sees only when it is released."""
+
+    def __init__(self, queue_folder: Path, job_name: str, job: dict):
+        self.job_path = queue_folder / f"{job_name}.json"
+        self.held_path = queue_folder / f".{job_name}.json.tmp"
+        self.held_path.write_text(json.dumps(job, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    def release(self) -> None:
+        self.held_path.rename(self.job_path)
+
+    def drop(self) -> None:
+        """Removes the job, unless it was released."""
+        self.held_path.unlink(missing_ok=True)
+
+
 def write_job(queue_folder: Path, job_name: str, job: dict) -> None:
-    temporary_path = queue_folder / f".{job_name}.json.tmp"
-    temporary_path.write_text(json.dumps(job, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    temporary_path.rename(queue_folder / f"{job_name}.json")
+    HeldJob(queue_folder, job_name, job).release()
 
 
 def check_shuttle_home(shuttle_home: Path | None) -> None:
