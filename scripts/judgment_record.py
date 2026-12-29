@@ -6,22 +6,22 @@ without the others. With two repositories the requirement comes first, because t
 """
 
 import os
-import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from delivery_job import hold_delivery
 from job_queue import HeldJob
+from joint_commits import MAX_WRITES, commit_together, wait_for_commits
 from judgment_conversations import RequestProposal, single_line
 from judgment_section import JudgmentBlock, quoted, with_discard_proposal, with_judgment
 from project_files import FileReader, Project
 from repository_file import (
-    FileChange, InvalidRequest, RepositoryFile, RequestChanged, commit_changes, undo_commit,
+    FileChange, FormRefused, InvalidRequest, RepositoryFile, RequestChanged, commit_changes,
 )
 from request_closing import push_result
 from request_conditions import Condition, RequestConditions, is_small
-from request_examination import ExaminedRequest, FormRefused
+from request_examination import ExaminedRequest
 from requirement_file import (
     RequirementEntry, derived_requirements, is_repeated, new_file_text, next_requirement_id, reusable_requirement,
     with_requirement,
@@ -34,8 +34,6 @@ from work_request import (
 )
 
 APPROVAL_RULE = "regola di ADR94"
-MAX_WAIT_SECONDS = 600
-MAX_WRITES = 5
 
 
 class NumberTaken(Exception):
@@ -112,7 +110,7 @@ class JudgmentRecord:
         """Writes what the examination found, read again against the files as they are now, and returns the last line of
         the output. RequestChanged when the row or the section of the Request changed since the examination began."""
         for _ in range(MAX_WRITES):
-            self.wait_for_commits(self.files_to_write(examined_request))
+            wait_for_commits(self.files_to_write(examined_request))
             try:
                 if examined_request.proposal.is_discard:
                     return self.propose_discard(examined_request.proposal, architect_session)
@@ -147,20 +145,13 @@ class JudgmentRecord:
 
     def commit_together(self, commits: Sequence[tuple[list[FileChange], str]], requirement: PlacedRequirement,
                         held_job: HeldJob) -> None:
-        """Every commit and the job, or none of them, also after a signal."""
-        started_changes: list[list[FileChange]] = []
-        try:
-            for file_changes, commit_message in commits:
-                started_changes.append(file_changes)
-                if hook_refusal := commit_changes(file_changes, commit_message):
-                    raise FormRefused(hook_refusal)
+        """Every commit and the job, or none of them."""
+        def release_job() -> None:
             if is_repeated(requirement.project_root, requirement.requirement_id):
                 raise NumberTaken(f"{requirement.requirement_id} is also the number of another requirement")
             held_job.release()
-        except BaseException:
-            for file_changes in reversed(started_changes):
-                undo_commit(file_changes, f"{self.work_request.commit_subject}, approval not completed")
-            raise
+
+        commit_together(commits, f"{self.work_request.commit_subject}, approval not completed", release_job)
 
     def keep_in_vision(self, examined_request: ExaminedRequest, architect_session: str, conditions: list[Condition]) -> str:
         self.commit_request(self.request_changes(examined_request, architect_session, conditions), "not small")
@@ -275,16 +266,6 @@ class JudgmentRecord:
             requirement = self.placed_requirement(proposal)
             found_files.append(RepositoryFile(requirement.project_root, requirement.relative_path))
         return found_files
-
-    @staticmethod
-    def wait_for_commits(repository_files: Sequence[RepositoryFile]) -> None:
-        """Waits until no file has a change that its session has not committed; InvalidRequest when one keeps it."""
-        deadline = time.monotonic() + MAX_WAIT_SECONDS
-        while pending_paths := [repository_file.relative_path for repository_file in repository_files
-                                if not repository_file.reload_committed()]:
-            if time.monotonic() >= deadline:
-                raise InvalidRequest(f"a change of another session is not committed: {', '.join(pending_paths)}")
-            time.sleep(1)
     # </editor-fold>
 
 

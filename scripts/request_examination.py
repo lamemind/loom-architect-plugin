@@ -13,13 +13,10 @@ from conversation import Conversation
 from judgment_conversations import (
     ArchitectConversation, BlockingPoint, ReaderConversation, Reading, RequestProposal, proposed_text,
 )
+from repository_file import FormRefused
 
 MAX_READINGS = 2
 MAX_FORM_CORRECTIONS = 2
-
-
-class FormRefused(Exception):
-    """A hook refuses the texts of the architect also after its corrections. The message is the one of the hook."""
 
 
 @dataclass(frozen=True)

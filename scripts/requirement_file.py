@@ -15,7 +15,7 @@ from change_request import section_text
 from repository_file import InvalidRequest
 from vision_points import named_requests
 from work_package import ID_COLUMN, REQUIREMENTS_FOLDER, TASK_COLUMN, requirement_rows, split_cells
-from work_request import reason_cell, section_bounds
+from work_request import CELL_BORDER, reason_cell, section_bounds
 
 TEXT_COLUMN = "Requirement"
 SOURCE_COLUMN = "Fonte"
@@ -169,16 +169,8 @@ def with_verification(file_text: str, entry: RequirementEntry) -> str:
         file_text = with_empty_verification(file_text)
     section_start, section_end = section_bounds(file_text, VERIFICATION_TITLE)
     file_lines = file_text.split("\n")
-    entry_start = next((index for index in range(section_start, section_end)
-                        if file_lines[index].startswith(f"- **{entry.requirement_id}**:")), None)
-    if entry_start is not None:
-        entry_end = entry_start + 1
-        for index in range(entry_start + 1, section_end):
-            if file_lines[index].strip() and not file_lines[index].startswith("  "):
-                break
-            if file_lines[index].strip():
-                entry_end = index + 1
-        file_lines[entry_start:entry_end] = entry.verification_lines()
+    if found_bounds := verification_bounds(file_text, entry.requirement_id):
+        file_lines[slice(*found_bounds)] = entry.verification_lines()
         return "\n".join(file_lines)
     content_end = next((index for index in range(section_start, section_end) if RETIRED_LINE.match(file_lines[index])),
                        section_end)
@@ -187,6 +179,51 @@ def with_verification(file_text: str, entry: RequirementEntry) -> str:
     separator_lines = [] if LIST_LINE.match(file_lines[content_end - 1]) else [""]
     file_lines[content_end:content_end] = separator_lines + entry.verification_lines()
     return "\n".join(file_lines).rstrip() + "\n"
+
+
+def verification_bounds(file_text: str, requirement_id: str) -> tuple[int, int] | None:
+    """The first line of the verification of a requirement, and the one after its last."""
+    found_section = section_bounds(file_text, VERIFICATION_TITLE)
+    if not found_section:
+        return None
+    section_start, section_end = found_section
+    file_lines = file_text.split("\n")
+    entry_start = next((index for index in range(section_start, section_end)
+                        if file_lines[index].startswith(f"- **{requirement_id}**:")), None)
+    if entry_start is None:
+        return None
+    entry_end = entry_start + 1
+    for index in range(entry_start + 1, section_end):
+        if file_lines[index].strip() and not file_lines[index].startswith("  "):
+            break
+        if file_lines[index].strip():
+            entry_end = index + 1
+    return entry_start, entry_end
+
+
+def verification_text(file_text: str, requirement_id: str) -> str:
+    """The verification of a requirement; empty when no element of the list is its own."""
+    found_bounds = verification_bounds(file_text, requirement_id)
+    return "\n".join(file_text.split("\n")[slice(*found_bounds)]) if found_bounds else ""
+
+
+def requirement_cells(file_text: str, requirement_id: str) -> dict[str, str]:
+    """The cells of a requirement, by the name of the column; empty when the file has not got it."""
+    return next((row.cells for row in requirement_rows(file_text) if row.cells[ID_COLUMN] == requirement_id), {})
+
+
+def with_cells(file_text: str, requirement_id: str, changed_cells: dict[str, str]) -> str:
+    """The file with some cells of a requirement changed, and the others as they are."""
+    row = next((row for row in requirement_rows(file_text) if row.cells[ID_COLUMN] == requirement_id), None)
+    if row is None:
+        raise InvalidRequest(f"no requirement {requirement_id}")
+    file_lines = file_text.split("\n")
+    raw_cells = CELL_BORDER.split(file_lines[row.line_number].strip())[1:-1]
+    column_names = list(row.cells)
+    for column_name, cell_text in changed_cells.items():
+        raw_cells[column_names.index(column_name)] = f" {reason_cell(cell_text)} "
+    file_lines[row.line_number] = f"|{'|'.join(raw_cells)}|"
+    return "\n".join(file_lines)
 
 
 def with_empty_verification(file_text: str) -> str:

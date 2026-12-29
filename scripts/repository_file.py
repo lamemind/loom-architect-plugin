@@ -25,11 +25,44 @@ class RequestChanged(Exception):
     """Somebody else closed or changed the request after the triage had read it."""
 
 
-class RepositoryFile:
+class FormRefused(Exception):
+    """A hook refuses the texts that a command must commit. The message is the one of the hook."""
+
+
+class GitFolder:
+    """A folder of a repository, where git runs without asking anything."""
+
+    def __init__(self, project_root: Path):
+        self.project_root = project_root
+
+    def run_checked_git(self, *git_arguments: str, **run_options: object) -> str:
+        completed = self.run_git(*git_arguments, **run_options)
+        if completed.returncode != 0:
+            raise InvalidRequest(f"git {git_arguments[0]} failed: {git_message(completed)}")
+        return completed.stdout.decode("utf-8").strip()
+
+    def run_unlocked_git(self, *git_arguments: str) -> subprocess.CompletedProcess:
+        """Waits while another session is committing in the same working tree."""
+        for _ in range(LOCK_ATTEMPTS):
+            completed = self.run_git(*git_arguments)
+            if completed.returncode == 0 or not LOCK_ERROR.search(git_message(completed)):
+                break
+            time.sleep(1)
+        return completed
+
+    def run_git(self, *git_arguments: str, timeout: int | None = None, input_text: str = "",
+                environment: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+        # English for GIT_ERROR, and no prompt: nobody is there to write a password.
+        git_environment = {**os.environ, "LANGUAGE": "en", "GIT_TERMINAL_PROMPT": "0", **(environment or {})}
+        return subprocess.run(["git", *git_arguments], cwd=self.project_root, env=git_environment, capture_output=True,
+                              timeout=timeout, input=input_text.encode("utf-8"))
+
+
+class RepositoryFile(GitFolder):
     """A file as it was read. A file that does not exist has an empty text, and the first commit creates it."""
 
     def __init__(self, project_root: Path, relative_path: str):
-        self.project_root = project_root
+        super().__init__(project_root)
         self.relative_path = relative_path
         self.file_path = project_root / relative_path
         self.original_text = self.read_text()
@@ -138,28 +171,6 @@ class RepositoryFile:
                     environment=index_environment)
             completed = self.run_git("hook", "run", "--ignore-missing", "pre-commit", environment=index_environment)
         return refusal_text(completed, self.relative_path)
-
-    def run_checked_git(self, *git_arguments: str, **run_options: object) -> str:
-        completed = self.run_git(*git_arguments, **run_options)
-        if completed.returncode != 0:
-            raise InvalidRequest(f"git {git_arguments[0]} failed: {git_message(completed)}")
-        return completed.stdout.decode("utf-8").strip()
-
-    def run_unlocked_git(self, *git_arguments: str) -> subprocess.CompletedProcess:
-        """Waits while another session is committing in the same working tree."""
-        for _ in range(LOCK_ATTEMPTS):
-            completed = self.run_git(*git_arguments)
-            if completed.returncode == 0 or not LOCK_ERROR.search(git_message(completed)):
-                break
-            time.sleep(1)
-        return completed
-
-    def run_git(self, *git_arguments: str, timeout: int | None = None, input_text: str = "",
-                environment: dict[str, str] | None = None) -> subprocess.CompletedProcess:
-        # English for GIT_ERROR, and no prompt: nobody is there to write a password.
-        git_environment = {**os.environ, "LANGUAGE": "en", "GIT_TERMINAL_PROMPT": "0", **(environment or {})}
-        return subprocess.run(["git", *git_arguments], cwd=self.project_root, env=git_environment, capture_output=True,
-                              timeout=timeout, input=input_text.encode("utf-8"))
     # </editor-fold>
 
 

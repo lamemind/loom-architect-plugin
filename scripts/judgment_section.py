@@ -6,6 +6,7 @@ formats/request-for-architecture-work.md. The words of the reader are quoted, be
 and the block is a single list, because a check of the prose reads a short labeled paragraph as a short sentence.
 """
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -17,6 +18,9 @@ from work_request import DISCARD_OUTCOME, request_section, section_bounds, witho
 
 JUDGMENT_HEADING = "### Giudizio"
 EARLIER_PROPOSAL_HEADING = "### Proposta precedente del triage"
+DELEGATED_LABEL = "Punti delegati"
+OBJECTS_LABEL = "Oggetti dichiarati"
+DECLARED_OBJECT = re.compile(r"- `(?P<path>[^`]+)` di (?P<project>[\w.-]+), tipo `(?P<change_kind>[\w-]+)`: (?P<change_text>.*)")
 QUOTATION_MARKS = str.maketrans("«»", "“”")
 
 
@@ -44,8 +48,8 @@ class JudgmentBlock:
             *labeled_list("Condizioni false", [line for condition in false_conditions for line in condition_lines(condition)]),
             *labeled_list("Condizioni non verificate", unverified_lines),
             *labeled_list("Punti `blocking`", [line for point in self.blocking_points for line in blocking_lines(point)]),
-            *labeled_list("Punti delegati", [f"- {quoted(point_text)}" for point_text in self.delegated_points]),
-            *labeled_list("Oggetti dichiarati", [
+            *labeled_list(DELEGATED_LABEL, [f"- {quoted(point_text)}" for point_text in self.delegated_points]),
+            *labeled_list(OBJECTS_LABEL, [
                 f"- `{changed_object.path}` di {changed_object.project}, tipo `{changed_object.change_kind}`: "
                 f"{single_line(changed_object.change_text)}" for changed_object in self.changed_objects]),
         ])
@@ -84,13 +88,38 @@ def with_judgment(file_text: str, request_id: str, judgment_block: JudgmentBlock
 def text_without_judgment(own_section: str) -> str:
     """The body of the section, without its heading and without the block of an earlier judgment."""
     body_lines = own_section.split("\n")[1:]
+    if found_bounds := block_bounds(body_lines, JUDGMENT_HEADING):
+        del body_lines[slice(*found_bounds)]
+    return "\n".join(body_lines).strip()
+
+
+def block_bounds(body_lines: list[str], heading_text: str) -> tuple[int, int] | None:
+    """The heading of a block of the section, and the line after its last one."""
     heading_indexes = [index for index, (line, fence) in enumerate(zip(body_lines, open_fences(body_lines)))
                        if line.startswith("### ") and not fence]
-    block_start = next((index for index in heading_indexes if body_lines[index].strip() == JUDGMENT_HEADING), None)
-    if block_start is not None:
-        block_end = next((index for index in heading_indexes if index > block_start), len(body_lines))
-        del body_lines[block_start:block_end]
-    return "\n".join(body_lines).strip()
+    block_start = next((index for index in heading_indexes if body_lines[index].strip() == heading_text), None)
+    if block_start is None:
+        return None
+    return block_start, next((index for index in heading_indexes if index > block_start), len(body_lines))
+
+
+def judgment_lists(own_section: str) -> tuple[list[ChangedObject], list[str]]:
+    """The declared objects and the delegated points of the block that `block_text` has written."""
+    body_lines = own_section.split("\n")
+    found_bounds = block_bounds(body_lines, JUDGMENT_HEADING)
+    block_lines = body_lines[slice(*found_bounds)] if found_bounds else []
+    object_matches = map(DECLARED_OBJECT.match, list_of(block_lines, OBJECTS_LABEL))
+    return ([ChangedObject(**object_match.groupdict()) for object_match in object_matches if object_match],
+            [point_line.removeprefix("- ") for point_line in list_of(block_lines, DELEGATED_LABEL)])
+
+
+def list_of(block_lines: list[str], label_text: str) -> list[str]:
+    """The elements of a labeled list; none when the block has not got it."""
+    if f"- **{label_text}**:" not in block_lines:
+        return []
+    following_lines = block_lines[block_lines.index(f"- **{label_text}**:") + 1:]
+    list_end = next((index for index, line in enumerate(following_lines) if not line.startswith("  ")), len(following_lines))
+    return [line.strip() for line in following_lines[:list_end]]
 
 
 def with_section(file_text: str, request_id: str, body_text: str) -> str:

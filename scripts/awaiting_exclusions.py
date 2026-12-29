@@ -16,43 +16,22 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from awaiting_entries import CHANGE_REQUEST, TASK_QUESTION, WORK_REQUEST, AwaitingEntry
-from job_queue import read_json_object, unfinished_jobs
+from job_queue import unfinished_jobs
+from living_chats import living_chats
 from project_files import FileReader, Project
-from shared_project import CLAUDE_FOLDER
 
 SESSION_LINKS_PATH = Path(".claude", "loom", "session-tasks.jsonl")
 # `shell` is a turn whose command still works in the background
 TURN_STATUSES = ("busy", "shell")
-START_TIME_INDEX = 22 - 3
 TRIAGE_COMMAND = "triage.py"
 ANSWER_COMMAND = "run-answer"
 CHANGE_REQUEST_PATH = re.compile(r"[^\s`()\[\]<>«»\"']*architecture/change-requests/[\w.-]+\.md")
 
 
 # <editor-fold desc="The chats">
-def process_start(process_id: int) -> str | None:
-    """When a process started, in ticks from the boot; None when it has ended, or on a system without /proc."""
-    try:
-        process_state = Path(f"/proc/{process_id}/stat").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None
-    # the second field, the name of the program, can hold spaces and parentheses: the third follows the last one
-    return process_state.rpartition(")")[2].split()[START_TIME_INDEX]
-
-
 def chats_in_turn() -> set[str]:
-    """The chats that a process of Claude Code is working on now.
-
-    Claude Code keeps a file for each of its processes. The file of a killed process stays, and the system gives its
-    number to another program: only the start time tells them apart.
-    """
-    working_chats = set()
-    for state_path in (CLAUDE_FOLDER / "sessions").glob("*.json"):
-        process_state = read_json_object(state_path)
-        is_in_turn = state_path.stem.isdecimal() and process_state.get("status") in TURN_STATUSES
-        if is_in_turn and process_start(int(state_path.stem)) == str(process_state.get("procStart")):
-            working_chats.add(process_state.get("sessionId"))
-    return working_chats - {None}
+    """The chats that a process of Claude Code is working on now."""
+    return {session_id for session_id, chat_status in living_chats().items() if chat_status in TURN_STATUSES}
 
 
 def chat_managers(links_text: str) -> dict[str, str]:
