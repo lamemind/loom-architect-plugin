@@ -31,6 +31,8 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **lo script `scripts/prepare.py`**, che accoda ed esegue la preparazione di un work package
 - **i testi del giudizio di una Request**, in `judgment/`: il contratto del vision architect e quello del lettore cieco
 - **lo script `scripts/judge-request.py`**, che accoda ed esegue il giudizio di una Request
+- **il contratto del lavoro su una Request piccola**, `delivery/delivery-contract.md`, che riceve la conversazione che ne realizza il requirement
+- **lo script `scripts/deliver-request.py`**, che accoda ed esegue quel lavoro fino alla versione pubblicata, e registra la respinta dell'umano
 - **lo script `scripts/check-delegation.py`**, che confronta la soluzione di un triage con la delega dell'umano
 
 Il formato di una change request non appartiene a questo plugin: si trova nel plugin `loom-feedback`.
@@ -368,7 +370,7 @@ loom-architect-plugin/scripts/judge-request.py enqueue --project <id> --projects
   --project-settings <settings-path> --orchestrator-states <states-path> RQ3
 ```
 
-**Questa versione rifiuta ogni Request**, perché non contiene ancora `scripts/deliver-request.py`, lo script che realizza una Request piccola. Senza lo script un'approvazione non produrrebbe nessun lavoro. Il rifiuto non avvia conversazioni e non scrive niente.
+`--project-settings` e `--orchestrator-states` servono al lavoro che il giudizio accoda (§Il lavoro su una Request piccola).
 
 `enqueue` scrive un job nella lane `triage`, che in ogni repo esegue un job alla volta, perché il giudizio e il triage scrivono gli stessi file. Il comando termina con exit code 2, con il motivo e senza scrivere niente, quando la Request:
 
@@ -426,6 +428,69 @@ L'ultima riga dell'output del job riporta l'esito:
 Il blocco `### Giudizio` nella sezione della Request è descritto in `formats/request-for-architecture-work.md`.
 
 Exit code di `run`: **0** il job ha lavorato, con qualunque esito · **1** un guasto di una conversazione, di git o di un file · **2** argomenti non validi · **143** job interrotto. Exit code di `enqueue`: **0** job scritto · **2** niente è stato scritto.
+
+## Il lavoro su una Request piccola
+
+**Un job realizza il requirement di una Request approvata, dal codice alla versione pubblicata, e chiude la Request senza l'umano.** Il giudizio accoda il primo job, e un comando ricorrente accoda quelli successivi.
+
+```bash
+loom-architect-plugin/scripts/deliver-request.py enqueue --projects <registry.json> --project-settings <settings-path> \
+  --orchestrator-states <states-path> --shuttle-home <shuttle-folder> [--user-file <choices.json>] [--dry-run] \
+  (--project <id> RQ<n> | --every-project)
+loom-architect-plugin/scripts/deliver-request.py reject --project <id> --projects <registry.json> \
+  --shuttle-home <shuttle-folder> --words-file <file> RQ<n>
+```
+
+- **`--project-settings`** è il path, dalla root di ogni progetto, del file JSON la cui chiave `permissionMode` contiene il permission mode. Il lavoro richiede `auto`, perché con gli altri mode un comando che scrive aspetterebbe un permesso
+- **`--orchestrator-states`** è il path, dalla root di ogni progetto, della cartella con gli state degli orchestrator
+- **`--user-file`** è il file con il modello e l'effort che l'utente ha scelto per l'attività `request-delivery`
+
+### Il job
+
+Il job lavora nel progetto del requirement, nella lane `default` dello shuttle, ed esegue `deliver-request.py run`:
+
+1. **controlla gli orchestrator.** Il job non parte finché un orchestrator ha lavoro aperto nel progetto, cioè finché il suo state è aperto, la sua conversazione è viva e il suo perimetro non è concluso. Vale anche per un orchestrator di un altro progetto che ha fra i membri una task di questo
+2. **avvia una conversazione**, che riceve il requirement e segue le regole del progetto. La conversazione scrive il codice e i test nella cartella che usano le altre session, e non committa niente
+3. **fa consegnare la stessa conversazione** quando ogni test è verde: il commit, il push e la pubblicazione che le regole del progetto ammettono. Poi verifica su git i commit, il push e il tag. Non ripete i test
+4. **scrive la chiusura**: il requirement passa a `soddisfatto`, con la prova e le scelte di chi lo ha realizzato, e la riga della Request passa a `closed` con l'action `delivered <AAAA-MM-GG>`
+
+L'ultima riga dell'output riporta l'esito:
+
+| Esito | Significato |
+| --- | --- |
+| `delivered` | la Request è chiusa, e la riga nomina il requirement e la versione |
+| `waiting` | un orchestrator ha lavoro aperto nel progetto, e nessun file è cambiato |
+| `withdrawn` | il requirement non basta, oppure le regole del progetto riservano la consegna all'umano. La Request perde l'approvazione, resta `taken`, e la sua Vision riceve i punti |
+| `failed` | il lavoro non è consegnato, per esempio per un test rosso o una pubblicazione non riuscita. Dopo il secondo job la riga nomina la change request bloccante |
+| `changed` | la Request ha perso l'approvazione durante il lavoro |
+| `skipped` | la Request non può più essere realizzata, e nessuna conversazione è stata avviata |
+
+**Dopo ogni esito diverso dalla consegna il comando annulla le modifiche non committate della conversazione**, e le salva come patch nella cartella dell'esecuzione. Un file che un'altra session ha modificato nel frattempo non viene annullato, e compare nell'output.
+
+**Un arresto con SIGKILL non permette l'annullamento.** Le modifiche restano nella cartella condivisa, e il job successivo le considera di un'altra session.
+
+### Il secondo job
+
+**Dopo un job fallito ne parte un altro, almeno un'ora dopo**, che comincia dal primo passo mancante e non ripete ciò che è già pubblicato. Il file `delivery.json` nella cartella dell'esecuzione registra i passi riusciti. Quando fallisce anche il secondo, il comando scrive una change request bloccante nel progetto del requirement, e nessun altro job parte da solo per quella Request. In un progetto senza il permission mode `auto` la change request viene scritta dopo il primo job.
+
+**Chi esegue la decisione sulla change request rilancia il lavoro** con `enqueue --project <id> RQ<n>`, che riparte dal primo job, oppure rinuncia all'approvazione con `reject`.
+
+### L'accodamento dei lavori approvati
+
+**`enqueue --every-project` può essere eseguito ogni minuto senza l'umano**, come `triage.py enqueue --every-project` (§L'accodamento ricorrente). Accoda il job di ogni Request approvata il cui lavoro non è in coda, in corso o consegnato. Una Request che non riceve un job compare nell'output con il motivo, per esempio un orchestrator aperto o una change request in attesa di decisione:
+
+```text
+  <project>·RQ<n>: job 1 of 2
+  left out  <project>·RQ<n>: <motivo>
+  unreadable  <project>: <errore>
+deliver-request enqueue: 1 jobs
+```
+
+### La respinta dell'umano
+
+**L'umano può respingere una Request piccola dopo la consegna, oppure rinunciarvi dopo l'approvazione.** Una chat esegue `reject` con le sue parole, in un file oppure, con `--words-file -`, nello standard input. La riga torna `taken` nella sua Vision con l'action `rejected <AAAA-MM-GG>`, e il requirement torna `non soddisfatto` con quelle parole. Il codice resta com'è fino al lavoro successivo, e nessun giudizio parte da solo. Il comando rifiuta una Request il cui job è in corso.
+
+Exit code di `run`: **0** il job ha lavorato, con qualunque esito · **1** un guasto di una conversazione, di git o di un file, che per la Request conta come un job fallito · **2** argomenti non validi · **143** job interrotto. Exit code di `enqueue`: **0** job scritti o elencati, anche nessuno · **2** niente è stato scritto. Exit code di `reject`: **0** Request respinta · **1** un guasto, oppure un hook che ha rifiutato le parole, e i file sono quelli di prima · **2** argomenti non validi, oppure una Request che non può essere respinta.
 
 ## La delega del triage
 

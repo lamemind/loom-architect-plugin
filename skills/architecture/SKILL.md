@@ -53,7 +53,21 @@ Le fasi non sono turni: quando una risposta dell'umano cambia un oggetto già sc
 ```
 
 - **exit code 0**: riporta all'umano il nome del job, e non aspettarne la fine. Una Request piccola riceve l'action `approve` nella cella Esito. Una Request non piccola resta `taken`, e il blocco `### Giudizio` della sua sezione riporta le condizioni false: il lavoro prosegue in chat, dalla Vision. Uno scarto proposto aspetta la risposta dell'umano
-- **exit code diverso da 0**: il comando non ha scritto niente. Riferisci il motivo che stampa. Una versione senza `deliver-request.py` rifiuta ogni Request, e il lavoro prosegue in chat
+- **exit code diverso da 0**: il comando non ha scritto niente. Riferisci il motivo che stampa
+
+## La respinta di una Request piccola
+
+**Una Request piccola viene realizzata e chiusa senza l'umano, che può respingerla dopo la consegna, oppure rinunciarvi dopo l'approvazione.** Quando l'umano la respinge, registra la respinta con le sue parole, senza riassumerle:
+
+```bash
+"${CLAUDE_PLUGIN_ROOT}/scripts/deliver-request.py" reject --project <id> --projects ~/.claude/*/loom-projects.json \
+  --shuttle-home ~/.claude/*/shuttle --words-file - RQ<n> <<'WORDS'
+<le parole dell'umano>
+WORDS
+```
+
+- **exit code 0**: la riga è di nuovo `taken` nella sua Vision, e il requirement è `non soddisfatto` con le parole dell'umano. Il codice resta com'è fino al lavoro successivo. Chiedi all'umano se accodare un nuovo giudizio, che da solo non parte
+- **exit code diverso da 0**: riferisci il motivo che il comando stampa. Una Request il cui job è in corso si respinge quando il job è terminato
 
 ## La preparazione di un work package confermato
 
