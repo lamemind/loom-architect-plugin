@@ -7,8 +7,10 @@ The part is described by `part.json` in `architecture/views/<slug>/` of the proj
 one of the file of the Vision, without `AV<n>-`. The tests are computed again at every run, without a model, and the
 command changes no file:
 
-  coverage   every open point that the part needs is excluded by a limit, and every requirement has a source and a
-             verification
+  coverage      every open point that the part needs is excluded by a limit, and every requirement has a source and a
+                verification
+  truth-tables  every combination of the facts of `rules.json`, next to `part.json`, has one outcome
+  comparison    the page, the requirements and the Definition Document name the same things
 
 --projects is the registry, a JSON file with the key `projects`, id -> root; without it the registry is found by its name
 in the folder of Claude Code.
@@ -36,11 +38,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves out the folder of the script
 
 from delegation import InvalidDelegation  # noqa: E402
+from part_comparison import comparison_test  # noqa: E402
 from part_coverage import coverage_test  # noqa: E402
 from part_files import ArchitecturePart, InvalidPart, load_part, registry_projects  # noqa: E402
 from part_report import PartTest  # noqa: E402
 from part_requirements import part_requirements  # noqa: E402
 from repository_file import InvalidRequest  # noqa: E402
+from truth_tables import read_rules, truth_tables_test  # noqa: E402
 from work_package import InvalidWorkPackage  # noqa: E402
 
 UNUSABLE_FILES = (InvalidPart, InvalidRequest, InvalidDelegation, InvalidWorkPackage, OSError, UnicodeDecodeError)
@@ -64,7 +68,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def run_tests(architecture_part: ArchitecturePart) -> list[PartTest]:
     requirements = part_requirements(architecture_part)
-    return [coverage_test(architecture_part, requirements)]
+    rules_data = read_rules(architecture_part)
+    return [coverage_test(architecture_part, requirements), truth_tables_test(rules_data),
+            comparison_test(architecture_part, requirements, rules_data)]
 
 
 def print_report(architecture_part: ArchitecturePart, part_tests: list[PartTest], prints_json: bool) -> None:

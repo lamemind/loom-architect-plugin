@@ -34,7 +34,7 @@ def section_text(file_text: str, section_title: str) -> str:
 
 
 class ItemCollector:
-    """Divides `## La verifica` into its elements: the entries of a list with their indented lines, the rows of a table,
+    """Divides a text, as `## La verifica`, into its elements: the entries of a list with their indented lines, the rows of a table,
     the paragraphs, and in a block of commands every comment that begins with the id of a requirement, with the lines up
     to a blank one."""
 
@@ -77,20 +77,20 @@ class ItemCollector:
         self.item_lines.append(line_text)
 
 
-def verification_items(section_lines: list[str]) -> list[str]:
+def text_items(markdown_text: str) -> list[str]:
     item_collector = ItemCollector()
-    for line_text in section_lines:
+    for line_text in markdown_text.split("\n"):
         item_collector.add_line(line_text)
     item_collector.close_item()
     return item_collector.found_items
 
 
-def names_requirement(searched_text: str, own_project: str, requirement_address: str) -> bool:
-    """Whether a text names the requirement, alone or inside «da R<n> a R<m>». An id without a project has the project
+def names_requirement(item_text: str, own_project: str, requirement_address: str) -> bool:
+    """Whether an element names the requirement, alone or inside «da R<n> a R<m>». An id without a project has the project
     of the id before it, or the one of the file."""
     project_name, _, requirement_id = requirement_address.partition("·")
     # a range can continue on the next line of a comment
-    named_ids, ranged_ids = named_requirements(COMMENT_MARK.sub("", searched_text), own_project)
+    named_ids, ranged_ids = named_requirements(COMMENT_MARK.sub("", item_text), own_project)
     return (project_name, int(requirement_id[1:])) in named_ids | ranged_ids
 
 
@@ -100,10 +100,9 @@ def find_requirement(project_root: Path, requirement_address: str) -> PartRequir
         for row in requirement_rows(file_text):
             if row.cells[ID_COLUMN] != requirement_id or TEXT_COLUMN not in row.cells:
                 continue
-            found_items = verification_items(section_text(file_text, VERIFICATION_TITLE).split("\n"))
             return PartRequirement(
                 requirement_address, row.cells[TEXT_COLUMN], row.cells.get(SOURCE_COLUMN, ""),
-                tuple(item_text for item_text in found_items
+                tuple(item_text for item_text in text_items(section_text(file_text, VERIFICATION_TITLE))
                       if names_requirement(item_text, project_name, requirement_address)))
     return None
 
