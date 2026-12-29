@@ -41,7 +41,7 @@ Scrivi il codice e i test che realizzano il requirement, poi esegui tutti i test
 - **serve cambiare un oggetto di `architecture/` che non è dichiarato**, per esempio il testo di un altro requirement, un processo o una decision
 - **emerge un punto `blocking`**: nessuna frase del requirement risponde alla domanda, due lettori onesti prenderebbero strade diverse, e la strada sbagliata obbligherebbe a rifare una parte del lavoro o cambierebbe ciò che l'umano deve fare
 
-Riporta ogni caso in `blocking_points`, come una domanda comprensibile da sola. Una scelta che si corregge in poche righe, come un'etichetta o un caso raro, non è un arresto: scegli tu, e riportala in `delegated_choices`.
+Riporta ogni caso in `blocking_points`, come una domanda comprensibile da sola. Una scelta che si corregge in poche righe, come un'etichetta o un caso raro, non è un arresto: scegli tu, e riportala quando §L'output della prima fase lo richiede.
 
 Non annullare le tue modifiche quando ti fermi. Il comando ne salva una copia e le annulla.
 
@@ -71,11 +71,13 @@ Quando un job precedente non ha completato il lavoro, il primo messaggio riporta
 | --- | --- |
 | `summary` | una o due frasi: che cosa cambia per chi usa il prodotto |
 | `changed_files` | ogni file creato, modificato o eliminato, oppure una lista vuota |
-| `test_runs` | ogni comando di test eseguito, con l'ultimo esito. Una lista vuota quando ti sei fermato prima dei test |
-| `delegated_choices` | le scelte sui punti delegati e su ogni altro dettaglio che il requirement non stabilisce, una frase per ciascuna |
+| `test_runs` | i comandi di test che dimostrano il lavoro, ciascuno con l'ultimo esito. Un comando il cui ultimo esito è rosso compare sempre. Un comando che ripete soltanto una parte dei test non compare, quando un'esecuzione completa successiva è verde. Una lista vuota quando ti sei fermato prima dei test |
+| `delegated_choices` | la scelta su ogni punto delegato, e ogni altra scelta che cambia ciò che il prodotto fa o mostra e che il requirement non stabilisce, una frase per ciascuna |
 | `blocking_points` | gli arresti, oppure una lista vuota |
 | `reserved_delivery` | perché la consegna spetta all'umano, oppure una stringa vuota |
 | `missing_work` | che cosa manca al lavoro e perché, oppure una stringa vuota quando il lavoro è completo |
+
+**Il comando scrive le scelte nel testo permanente del requirement, e i comandi di test nel suo stato.** Una nota su come hai svolto il lavoro, per esempio lo strumento usato, un tentativo o un test ripetuto, non è una scelta e resta nella chat. Vi resta anche un dettaglio interno del codice che nessun punto delegato nomina.
 
 | Field di un file | Contenuto |
 | --- | --- |
