@@ -59,10 +59,13 @@ class RequirementEntry:
     missing_behavior: str
     verification_text: str
 
+    @property
+    def state_text(self) -> str:
+        return f"{UNSATISFIED_STATE}: {self.missing_behavior}"
+
     def table_line(self, column_names: list[str]) -> str:
         cells = {ID_COLUMN: self.requirement_id, TEXT_COLUMN: reason_cell(self.requirement_text),
-                 SOURCE_COLUMN: self.source_link,
-                 STATE_COLUMN: f"{UNSATISFIED_STATE}: {reason_cell(self.missing_behavior)}"}
+                 SOURCE_COLUMN: self.source_link, STATE_COLUMN: reason_cell(self.state_text)}
         cell_texts = [cells.get(column_name, "") for column_name in column_names]
         return f"|{'|'.join(f' {cell_text} ' if cell_text else ' ' for cell_text in cell_texts)}|"
 
@@ -148,19 +151,18 @@ def with_requirement(file_text: str, entry: RequirementEntry) -> str:
 
 
 def with_row(file_text: str, entry: RequirementEntry) -> str:
+    """A row already written keeps its sources: they name the Request, and can name others and the ADRs still valid."""
     file_lines = file_text.split("\n")
     header_index = next((index for index, line in enumerate(file_lines)
                          if set(COLUMN_NAMES) <= set(split_cells(line))), None)
     if header_index is None:
         raise InvalidRequest(f"no table with the columns {', '.join(COLUMN_NAMES)}")
-    written_line = entry.table_line(split_cells(file_lines[header_index]))
-    same_row = next((row for row in requirement_rows(file_text) if row.cells[ID_COLUMN] == entry.requirement_id), None)
-    if same_row:
-        file_lines[same_row.line_number] = written_line
-    else:
-        rows_end = next((index for index in range(header_index, len(file_lines))
-                         if not file_lines[index].lstrip().startswith("|")), len(file_lines))
-        file_lines.insert(rows_end, written_line)
+    if requirement_cells(file_text, entry.requirement_id):
+        return with_cells(file_text, entry.requirement_id, {
+            TEXT_COLUMN: entry.requirement_text, STATE_COLUMN: entry.state_text})
+    rows_end = next((index for index in range(header_index, len(file_lines))
+                     if not file_lines[index].lstrip().startswith("|")), len(file_lines))
+    file_lines.insert(rows_end, entry.table_line(split_cells(file_lines[header_index])))
     return "\n".join(file_lines)
 
 
