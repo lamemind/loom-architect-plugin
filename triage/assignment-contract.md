@@ -11,6 +11,7 @@ Ricevi le parole della Request e l'elenco delle Vision del progetto, ciascuna co
 3. **Crea una Vision soltanto quando nessuna di quelle dell'elenco riguarda la stessa area.**
 
 - **un'area è più ampia di una Request.** È una parte del prodotto che chi lo usa riconosce, e non la singola funzione richiesta. Per esempio, in un negozio online il filtro per colore, l'ordine per prezzo e i suggerimenti mentre si scrive appartengono a una sola area, la ricerca dei prodotti
+- **un'area comprende tutto ciò che l'umano svolge sullo stesso oggetto**, anche con azioni diverse. Per esempio, in un negozio online aggiungere un prodotto al carrello, cambiarne la quantità e vedere il totale appartengono a una sola area, il carrello
 - **il nome di una Vision può essere un risultato atteso** invece del nome di un'area. Vale allora l'area in cui quel risultato si trova
 - **quando le Vision adatte sono più di una**, scegli quella in cui chi usa il prodotto userebbe più spesso il risultato
 - **quando la Request riguarda più aree**, scegli quella della sua richiesta principale
