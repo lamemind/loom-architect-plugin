@@ -37,7 +37,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves out the folder of the script
 
 from project_files import FileReader, Project, find_registry, load_projects  # noqa: E402
-from vision_points import OpenPoint, open_points  # noqa: E402
+from vision_points import open_points, points_of_request  # noqa: E402
 from work_request import WORK_REQUESTS_PATH, named_request_id, request_ids  # noqa: E402
 
 
@@ -55,12 +55,6 @@ def existing_request_id(loom_project: Project, given_request: str, file_reader: 
     request_id = named_request_id(given_request)
     file_text = file_reader.read(loom_project.root_path / WORK_REQUESTS_PATH) or ""
     return request_id if request_id in request_ids(file_text) else ""
-
-
-def points_of_request(loom_projects: list[Project], request_project: str, request_id: str,
-                      file_reader: FileReader) -> list[OpenPoint]:
-    return [open_point for loom_project in loom_projects for open_point in open_points(loom_project, file_reader)
-            if open_point.is_needed_by(request_project, request_id)]
 
 
 def run_command() -> None:

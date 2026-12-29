@@ -33,11 +33,22 @@ class OpenPoint:
     needed_by: str
 
     def is_needed_by(self, request_project: str, request_id: str) -> bool:
-        """An id without a project is of the project of the Vision."""
-        # the target of a link repeats the id without its project
-        named_requests = REQUEST_MENTION.findall(LINK_TARGET.sub("]", self.needed_by))
-        return (request_project, request_id) in {(project_name or self.project, named_id)
-                                                 for project_name, named_id in named_requests}
+        return (request_project, request_id) in named_requests(self.needed_by, self.project)
+
+    def asks(self, question: str) -> bool:
+        return question_words(self.question) == question_words(question)
+
+
+def named_requests(cell_text: str, own_project: str) -> set[tuple[str, str]]:
+    """The Requests that a cell names, as project and id. An id without a project is of the project of the file."""
+    # the target of a link repeats the id without its project
+    return {(project_name or own_project, request_id)
+            for project_name, request_id in REQUEST_MENTION.findall(LINK_TARGET.sub("]", cell_text))}
+
+
+def question_words(question: str) -> list[str]:
+    """The words of a question without the marks around them, which differ between a cell and an output."""
+    return re.sub(r"[`«»“”*\\]", "", question).casefold().split()
 
 
 def has_points_section(file_text: str) -> bool:
@@ -92,3 +103,10 @@ def open_points(loom_project: Project, file_reader: FileReader) -> list[OpenPoin
             for question, changed_object, needed_by, covering_cell in table_rows if not is_covered(covering_cell)
         ]
     return found_points
+
+
+def points_of_request(loom_projects: list[Project], request_project: str, request_id: str,
+                      file_reader: FileReader) -> list[OpenPoint]:
+    """The open points of every project on which a Request depends: the answer to a point can bind several projects."""
+    return [open_point for loom_project in loom_projects for open_point in open_points(loom_project, file_reader)
+            if open_point.is_needed_by(request_project, request_id)]
