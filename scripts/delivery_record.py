@@ -1,4 +1,5 @@
-"""What the work on a small Request leaves in the files of the architecture: the delivery, or the approval withdrawn.
+"""What the work on a small Request leaves in the files of the architecture: the delivery, the approval withdrawn, or the
+rejection of the human.
 
 The command writes them and not the conversation: whoever does the work cannot also declare it delivered.
 """
@@ -13,7 +14,9 @@ from judgment_conversations import single_line
 from judgment_section import quoted
 from repository_file import FileChange, FormRefused, InvalidRequest, RepositoryFile, RequestChanged
 from request_closing import push_result
-from requirement_file import SATISFIED_STATE, STATE_COLUMN, TEXT_COLUMN, requirement_cells, with_cells
+from requirement_file import (
+    SATISFIED_STATE, STATE_COLUMN, TEXT_COLUMN, UNSATISFIED_STATE, requirement_cells, with_cells,
+)
 from vision_point_changes import VisionPointChanges, object_cell
 from vision_point_rows import PointRow
 from withdrawal_section import WithdrawalBlock, with_withdrawal
@@ -21,8 +24,11 @@ from work_request import action_entry, with_entry, with_status
 
 DELIVERED_ACTION = "delivered"
 WITHDRAWN_ACTION = "approval withdrawn"
+REJECTED_ACTION = "rejected"
 CHOICES_LABEL = "Scelte di chi ha realizzato il requirement:"
 SHORT_HASH_LENGTH = 10
+# The human waits for the answer in a chat, and not in a job.
+REJECTION_WAIT_SECONDS = 30
 
 
 def proof_state(test_runs: Sequence[TestRun], report: DeliveryReport) -> str:
@@ -32,6 +38,12 @@ def proof_state(test_runs: Sequence[TestRun], report: DeliveryReport) -> str:
                         else f"senza una versione pubblicata: {quoted(report.unpublished_reason)}")
     return (f"{SATISFIED_STATE}: il {date.today().isoformat()} i test sono verdi ({test_names}). Il lavoro è "
             f"{commit_names(report.commits)}, {publication_text}")
+
+
+def rejected_state(human_words: str, is_delivered: bool) -> str:
+    """The state of a requirement whose work the human rejects, with their words for whoever judges the Request again."""
+    rejected_object = "il lavoro consegnato" if is_delivered else "l'approvazione, prima della consegna"
+    return f"{UNSATISFIED_STATE}: il {date.today().isoformat()} l'umano ha respinto {rejected_object}: {quoted(human_words)}"
 
 
 def commit_names(commits: Sequence[DeliveredCommit]) -> str:
@@ -126,15 +138,42 @@ class DeliveryRecord:
         return object_cell(changed_object) + ("" if feature_project == request.project_id else f" di {feature_project}")
     # </editor-fold>
 
+    # <editor-fold desc="The rejection">
+    def reject(self, human_words: str) -> str:
+        """The Request goes back to its Vision without the approval, and the requirement is not satisfied: both, or
+        neither. The code stays until the next work. Returns what happened to the push."""
+        return self.write_commits(
+            lambda request: [request.requirement_place().read_file()],
+            lambda request: self.rejecting_commits(request, human_words), "rejection not recorded",
+            ApprovedRequest.rejection_refusal, REJECTION_WAIT_SECONDS)
+
+    def rejecting_commits(self, request: ApprovedRequest, human_words: str) -> list[tuple[list[FileChange], str]]:
+        place, work_request = request.requirement_place(), request.work_request
+        requirement_file = place.read_file()
+        requirement_change = FileChange(requirement_file, with_cells(
+            requirement_file.original_text, place.requirement_id,
+            {STATE_COLUMN: rejected_state(human_words, is_delivered=work_request.status == "closed")}))
+        request_change = FileChange(work_request, with_status(
+            work_request.original_text, request.request_id, "taken",
+            with_entry(work_request.outcome_text, action_entry(REJECTED_ACTION))))
+        rejection_message = f"{work_request.commit_subject}, {REJECTED_ACTION}"
+        if place.project_root == request.project_root:
+            return [([request_change, requirement_change], rejection_message)]
+        return [([requirement_change], f"requirement: {place.requirement_id} not satisfied, {self.request_name} rejected"),
+                ([request_change], rejection_message)]
+    # </editor-fold>
+
     def write_commits(self, other_files: Callable[[ApprovedRequest], list[RepositoryFile]],
-                      compose_commits: Callable[[ApprovedRequest], list], undo_text: str) -> str:
+                      compose_commits: Callable[[ApprovedRequest], list], undo_text: str,
+                      find_refusal: Callable[[ApprovedRequest], str] = ApprovedRequest.refusal_reason,
+                      wait_seconds: int | None = None) -> str:
         """Composes the commits again whenever another session changes one of the files, and pushes them. ApprovalLost
-        when nobody can realize the Request any more."""
+        when `find_refusal` says why the Request does not admit them any more."""
         for _ in range(MAX_WRITES):
             request = ApprovedRequest(self.request_name, self.projects)
             try:
-                wait_for_commits([request.work_request, *other_files(request)])
-                if refusal_reason := request.refusal_reason():
+                wait_for_commits([request.work_request, *other_files(request)], wait_seconds)
+                if refusal_reason := find_refusal(request):
                     raise ApprovalLost(refusal_reason)
                 commits = compose_commits(request)
                 commit_together(commits, f"{request.work_request.commit_subject}, {undo_text}")

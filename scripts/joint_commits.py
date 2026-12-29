@@ -9,10 +9,10 @@ MAX_WAIT_SECONDS = 600
 MAX_WRITES = 5
 
 
-def wait_for_commits(repository_files: Sequence[RepositoryFile]) -> None:
+def wait_for_commits(repository_files: Sequence[RepositoryFile], wait_seconds: int | None = None) -> None:
     """Waits until no file has a change that its session has not committed; InvalidRequest when one keeps it. A commit
     holds whole files, with what another session left in them."""
-    deadline = time.monotonic() + MAX_WAIT_SECONDS
+    deadline = time.monotonic() + (MAX_WAIT_SECONDS if wait_seconds is None else wait_seconds)
     while pending_paths := [repository_file.relative_path for repository_file in repository_files
                             if not repository_file.reload_committed()]:
         if time.monotonic() >= deadline:

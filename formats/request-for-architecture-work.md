@@ -41,6 +41,7 @@ togaf: C220-Part4e §4.2.17 Request for Architecture Work
 - **`discard rejected <AAAA-MM-GG>`** è l'action di uno scarto respinto: la Request torna `taken` nella sua Vision, e l'umano la vuole conservare. Uno scarto respinto senza una Vision torna `open`
 - **`delivered <AAAA-MM-GG>`** è l'action di una Request piccola consegnata, e la riga passa a `closed`
 - **`approval withdrawn <AAAA-MM-GG>`** è l'action di una Request che ha perso l'approvazione durante il lavoro. La riga resta `taken`, e la sezione della Request riporta il motivo
+- **`rejected <AAAA-MM-GG>`** è l'action di una Request piccola che l'umano ha respinto, dopo la consegna o prima. La riga torna `taken`, e lo stato del requirement torna `non soddisfatto` con le parole dell'umano
 - **una riga conclusa prima di queste regole** conserva il proprio link, anche quando non porta a una Vision
 
 **Un'idea non diventa direttamente una task**: il triage la assegna a una Vision, chi progetta ne ricava un oggetto di `architecture/`, e la preparazione del work package che realizza l'oggetto crea la task.

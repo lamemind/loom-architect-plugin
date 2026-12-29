@@ -7,6 +7,7 @@ Usage:
                              (--project <id> RQ<n> | --every-project)
   deliver-request.py run --projects <registry.json> --project-settings <path> --orchestrator-states <path>
                          [--user-file <file>] [--attempt 1|2] [--previous-run <id>] [--report-failure] <project>·RQ<n>
+  deliver-request.py reject --project <id> --projects <registry.json> --words-file <file> [--shuttle-home <folder>] RQ<n>
 
 --projects is the registry, a JSON file with the key `projects`, id -> root. The other two paths start from the root of a
 project:
@@ -28,6 +29,11 @@ the change request, which the execution of --previous-run could not write.
 - a named Request begins again from the first job, also after the change request, and without repeating what is already
   published. Whoever executes the decision on the change request runs it. The job is written with an orchestrator open
   too: it ends with `waiting`, and the recurring command enqueues it again
+
+`reject` writes the answer of the human who rejects a Request, delivered or only approved. A chat runs it, with the words of
+the human in --words-file, where `-` is the standard input. The row goes back to `taken` with `rejected <date>`, and the
+requirement to `non soddisfatto` with those words. No file of code changes, and no judgment starts by itself. It refuses a
+Request whose job is running, because the job could still publish the work; a job in the queue ends with `skipped`.
 
 `run` is the job, and works only as a job of the shuttle, in the project of the requirement, which can be another than the
 one of the Request:
@@ -60,7 +66,8 @@ The last line of the output is one of these:
 
 Exit codes of `run`: 0 the job worked, whatever the outcome · 1 a fault: a conversation, git, or a file that cannot be read, which
 for the Request counts as a failed job · 2 wrong usage · 143 stopped by SIGTERM. Exit codes of `enqueue`: 0 jobs written
-or listed, also none · 2 nothing written.
+or listed, also none · 2 nothing written. Exit codes of `reject`: 0 rejected · 1 a fault, or a hook that refuses the words,
+and the files are the original ones · 2 wrong usage, or a Request that cannot be rejected.
 """
 
 import argparse
@@ -71,12 +78,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves out the folder of the script
 
-from approved_request import ApprovedRequest  # noqa: E402
+from approved_request import ApprovalLost, ApprovedRequest  # noqa: E402
 from delegation import InvalidDelegation, load_projects  # noqa: E402
+from delivery_executions import ShuttleDeliveries  # noqa: E402
 from delivery_job import ATTEMPT_OPTION, PREVIOUS_RUN_OPTION, REPORT_OPTION, DeliveryOptions  # noqa: E402
 from delivery_queue import DeliveryQueue  # noqa: E402
+from delivery_record import DeliveryRecord  # noqa: E402
 from delivery_run import JOB_FAULTS, LAST_ATTEMPT, DeliveryRun  # noqa: E402
 from job_queue import WrongUsage, absolute_path, check_shuttle_home, project_path  # noqa: E402
+from work_request import named_request_id  # noqa: E402
 
 
 def delivery_options_of(arguments: argparse.Namespace) -> DeliveryOptions:
@@ -113,6 +123,25 @@ def run_delivery(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def reject_request(arguments: argparse.Namespace) -> int:
+    check_shuttle_home(arguments.shuttle_home)
+    projects = load_projects(arguments.projects)
+    request = ApprovedRequest(f"{arguments.project_id}·{named_request_id(arguments.request)}", projects)
+    human_words = sys.stdin.read() if arguments.words_file == "-" else Path(arguments.words_file).read_text(encoding="utf-8")
+    if not human_words.strip():
+        raise WrongUsage("the words of the human are empty")
+    if ShuttleDeliveries(arguments.shuttle_home).is_running(request.request_name):
+        raise WrongUsage(f"{request.request_name}: its job is running, and can be rejected when it ends")
+    try:
+        if refusal_reason := request.rejection_refusal():
+            raise ApprovalLost(refusal_reason)
+        push_outcome = DeliveryRecord(request.request_name, projects).reject(human_words)
+    except ApprovalLost as error:
+        raise WrongUsage(f"{request.request_name}: {error}") from None
+    print(f"rejected  {request.request_name}  {request.requirement_place().requirement_name}  {push_outcome}")
+    return 0
+
+
 def execution_id(id_text: str) -> str:
     if Path(id_text).name != id_text:
         raise argparse.ArgumentTypeError(f"not the id of an execution: {id_text}")
@@ -142,10 +171,15 @@ def parse_arguments() -> argparse.Namespace:
     run_parser.add_argument(PREVIOUS_RUN_OPTION, type=execution_id, metavar="ID")
     run_parser.add_argument(REPORT_OPTION, action="store_true")
     run_parser.add_argument("request", help="the Request, as <project>·RQ<n>")
+    reject_parser = commands.add_parser("reject", parents=[registry_arguments, queue_arguments])
+    reject_parser.add_argument("--project", required=True, dest="project_id", metavar="ID")
+    reject_parser.add_argument("--words-file", required=True, metavar="FILE",
+                               help="the file with the words of the human; - is the standard input")
+    reject_parser.add_argument("request", help="the Request, as its id or its address")
     return parser.parse_args()
 
 
-COMMANDS = {"enqueue": enqueue_deliveries, "run": run_delivery}
+COMMANDS = {"enqueue": enqueue_deliveries, "reject": reject_request, "run": run_delivery}
 
 
 def main() -> int:
