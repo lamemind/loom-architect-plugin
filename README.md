@@ -29,6 +29,8 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **lo script `scripts/open-points.py`**, che stampa in JSON i punti aperti delle Vision di un progetto, oppure quelli da cui dipende una Request
 - **i testi della preparazione**, in `preparation/`: il contratto della conversazione che divide in task un work package confermato, le istruzioni della conversazione che giudica le domande, e la nota che riceve ogni preflight
 - **lo script `scripts/prepare.py`**, che accoda ed esegue la preparazione di un work package
+- **i testi del giudizio di una Request**, in `judgment/`: il contratto del vision architect e quello del lettore cieco
+- **lo script `scripts/judge-request.py`**, che accoda ed esegue il giudizio di una Request
 - **lo script `scripts/check-delegation.py`**, che confronta la soluzione di un triage con la delega dell'umano
 
 Il formato di una change request non appartiene a questo plugin: si trova nel plugin `loom-feedback`.
@@ -325,7 +327,7 @@ L'ultima riga dell'output del job riporta l'esito:
 
 ### La risposta a uno scarto
 
-**Lo scarto è l'unica proposta su una Request che aspetta l'umano.** Il triage non propone uno scarto: riconosce e registra la risposta a una sezione `## RQ<n>` con l'esito `discard`, nella forma di `formats/request-for-architecture-work.md`.
+**Lo scarto è l'unica proposta su una Request che aspetta l'umano.** Il triage non propone uno scarto, che deriva dal giudizio di una Request (§Il giudizio di una Request): riconosce e registra la risposta a una sezione `## RQ<n>` con l'esito `discard`, nella forma di `formats/request-for-architecture-work.md`.
 
 ```bash
 loom-architect-plugin/scripts/triage.py answer --project <id> --projects <registry.json> --shuttle-home <shuttle-folder> \
@@ -355,6 +357,73 @@ loom-architect-plugin/scripts/triage.py close --project <id> --projects <registr
 Prima di scrivere, `record`, `close` e la risposta a uno scarto attendono fino a 30 secondi che le altre session committino le proprie righe.
 
 Exit code di `record`: **0** riga conclusa · **1** un guasto, un oggetto che non esiste oppure un hook che ha rifiutato il commit, e il file è quello di prima · **2** argomenti non validi, oppure una Request che non è `proposed`.
+
+## Il giudizio di una Request
+
+**Il giudizio stabilisce se una Request è piccola, cioè se può essere realizzata senza l'umano, e ne scrive l'esito.** Riguarda una Request `taken`, quindi già assegnata a una Vision, e viene richiesto dall'umano o da una chat.
+
+```bash
+loom-architect-plugin/scripts/judge-request.py enqueue --project <id> --projects <registry.json> \
+  --shared <architecture-folder> --shuttle-home <shuttle-folder> [--user-file <choices.json>] RQ3
+```
+
+**Questa versione rifiuta ogni Request**, perché non contiene ancora `scripts/deliver-request.py`, lo script che realizza una Request piccola. Senza lo script un'approvazione non produrrebbe nessun lavoro. Il rifiuto non avvia conversazioni e non scrive niente.
+
+`enqueue` scrive un job nella lane `triage`, che in ogni repo esegue un job alla volta, perché il giudizio e il triage scrivono gli stessi file. Il comando termina con exit code 2, con il motivo e senza scrivere niente, quando la Request:
+
+- non è `taken`, oppure è già approvata
+- ha già un giudizio in coda o in corso
+- non ha una Vision, oppure ne ha una i cui punti non si possono leggere
+- ha una modifica non committata
+
+Una Request già giudicata può ricevere un giudizio nuovo, che sostituisce il precedente. Un punto che il primo giudizio ha lasciato aperto nella Vision impedisce al secondo di trovare piccola la Request, finché qualcuno non lo copre.
+
+### Le due conversazioni
+
+**Il vision architect esamina la Request, e un lettore cieco giudica il testo che ne risulta.** Entrambi lavorano in sola lettura, con le attività `request-judgment` e `blind-reader` di `loom-activities.json`, oppure con il modello e l'effort scelti in `--user-file`.
+
+- **`judgment/vision-architect-contract.md`** è il contratto del vision architect, che riceve la Request, la sua Vision e i punti aperti del progetto. Restituisce il requirement con la verifica, gli oggetti che il lavoro cambia, le scelte che spettano all'umano e i punti, oppure propone di scartare la Request
+- **`judgment/blind-reader-contract.md`** è il contratto del lettore cieco, che riceve il testo proposto e i path dei progetti. Il lettore non riceve la Request, la Vision o l'esame dell'architect, e non può leggere i file delle Request. Indica come `blocking` ogni punto in cui due lettori prenderebbero strade diverse, con un lavoro da rifare
+
+**Con punti `blocking` l'architect corregge il testo una volta sola**, e un lettore nuovo legge il testo corretto. Prima di ogni lettura il comando prova il testo con gli hook del repo, e l'architect ne corregge la forma al massimo due volte.
+
+**Il contratto del lettore è stato provato con un modello vero**, su testi di cui l'esito era noto. Una modifica del contratto richiede di ripetere la prova.
+
+### Le cinque condizioni
+
+**Una Request è piccola soltanto quando tutte le condizioni sono vere.** L'architect dichiara i fatti, e il comando ne ricava le condizioni:
+
+| Condizione | Come viene controllata |
+| --- | --- |
+| diventa un solo requirement | il comando conta i requirement proposti |
+| non contiene una scelta aperta | l'elenco delle scelte dell'umano è vuoto |
+| non cambia un altro oggetto di `architecture/` | il comando confronta il tipo e il path di ogni oggetto dichiarato. Non contano lo stato di un requirement, la cella Task e l'aggiornamento di un viewpoint |
+| non dipende da un punto aperto | il comando legge i punti di tutte le Vision del registro, prima della lettura e di nuovo prima di scrivere |
+| il lettore cieco non trova punti `blocking` | il comando conta i punti dell'ultima lettura |
+
+Il lettore viene avviato soltanto quando le altre quattro condizioni sono vere.
+
+### L'esito
+
+L'ultima riga dell'output del job riporta l'esito:
+
+| Esito | Significato |
+| --- | --- |
+| `approved` | la Request è piccola. Il requirement è nel progetto che descrive la feature, la cella Esito riporta `approve <AAAA-MM-GG>, regola di ADR94`, e il lavoro è accodato in quel progetto |
+| `not-small` | la Request resta `taken`. La sua sezione riporta le condizioni false, e la Vision riceve i punti |
+| `discard-proposed` | la Request è inutile o già soddisfatta: la riga passa a `proposed`, e lo scarto aspetta la risposta dell'umano |
+| `refused` | un hook ha rifiutato i testi anche dopo le correzioni, e i file sono quelli di prima |
+| `changed` | la riga o la sezione della Request è cambiata durante il giudizio, e il comando non ha scritto niente |
+| `skipped` | la Request non può più essere giudicata, e nessuna conversazione è stata avviata |
+
+- **il requirement, l'approvazione e il job esistono insieme oppure non esiste nessuno dei tre**: dopo un guasto il comando annulla i propri commit con commit nuovi
+- **i file vengono scritti alla fine**, quando nessuno contiene una modifica non committata di un'altra session. Il comando attende fino a 10 minuti, poi termina con exit code 1 senza scrivere
+- **un file della feature che non esiste** viene creato con lo status `approved`, che deriva dalla stessa regola dell'approvazione. Un file esistente conserva il proprio status
+- **un punto già presente in una Vision** riceve la Request in «Serve a», e non viene scritto una seconda volta
+
+Il blocco `### Giudizio` nella sezione della Request è descritto in `formats/request-for-architecture-work.md`.
+
+Exit code di `run`: **0** il job ha lavorato, con qualunque esito · **1** un guasto di una conversazione, di git o di un file · **2** argomenti non validi · **143** job interrotto. Exit code di `enqueue`: **0** job scritto · **2** niente è stato scritto.
 
 ## La delega del triage
 

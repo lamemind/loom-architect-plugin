@@ -41,6 +41,19 @@ Le fasi non sono turni: quando una risposta dell'umano cambia un oggetto già sc
 - **quando la Vision scelta dal triage non è quella giusta**, sposta la Request: sostituisci il link nella riga, e aggiorna il field `requests` e la sezione `## Le Request` di tutte e due le Vision, in un solo commit
 - **quando una Request non serve**, proponi all'umano lo scarto con il motivo. Dopo il suo sì la riga passa a `discarded`, e il motivo segue il link
 
+## Il giudizio di una Request
+
+**Il giudizio è un job che stabilisce se una Request `taken` è piccola, e in quel caso ne scrive il requirement e ne accoda il lavoro, senza l'umano.** Accodalo quando l'umano chiede di giudicare o di realizzare una singola Request, invece di scriverne tu il requirement:
+
+```bash
+"${CLAUDE_PLUGIN_ROOT}/scripts/judge-request.py" enqueue --project <id> --projects ~/.claude/*/loom-projects.json \
+  --shared <la cartella architecture/ degli oggetti comuni> --shuttle-home ~/.claude/*/shuttle \
+  --user-file ~/.claude/*/loom-works-user.json RQ<n>
+```
+
+- **exit code 0**: riporta all'umano il nome del job, e non aspettarne la fine. Una Request piccola riceve l'action `approve` nella cella Esito. Una Request non piccola resta `taken`, e il blocco `### Giudizio` della sua sezione riporta le condizioni false: il lavoro prosegue in chat, dalla Vision. Uno scarto proposto aspetta la risposta dell'umano
+- **exit code diverso da 0**: il comando non ha scritto niente. Riferisci il motivo che stampa. Una versione senza `deliver-request.py` rifiuta ogni Request, e il lavoro prosegue in chat
+
 ## La preparazione di un work package confermato
 
 **La preparazione è un job che divide in task il work package e ne esegue i preflight, senza l'umano e senza avviare nessun run.** Il job legge soltanto gli oggetti, quindi la domanda arriva quando la riga è confermata, gli oggetti del work package sono committati e i controlli della sezione seguente sono soddisfatti. Una riga in attesa non viene preparata.
