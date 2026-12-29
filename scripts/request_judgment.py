@@ -5,7 +5,9 @@ from pathlib import Path
 
 from activity_models import activity_setting
 from delivery_job import DeliveryOptions, missing_delivery_reason
-from judgment_conversations import ArchitectConversation, ReaderConversation, examination_message
+from judgment_conversations import (
+    READER_ACTIVITY, READER_TITLE, ArchitectConversation, ReaderConversation, examination_message,
+)
 from judgment_record import JudgmentRecord
 from project_files import FileReader, Project
 from request_conditions import RequestConditions, is_small
@@ -14,8 +16,6 @@ from vision_points import open_points
 from work_request import REJECTED_DISCARD_ACTION, WorkRequest, action_names, is_approved
 
 ARCHITECT_ACTIVITY = "request-judgment"
-READER_ACTIVITY = "blind-reader"
-READER_TITLE = "lettore cieco"  # it names no Request: the reader must not know which one it reads
 
 
 def judgment_refusal(work_request: WorkRequest) -> str:

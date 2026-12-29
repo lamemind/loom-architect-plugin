@@ -1,4 +1,5 @@
-"""The two conversations that judge a Request: the vision architect, who examines it, and the blind reader.
+"""The two conversations that judge a Request: the vision architect, who examines it, and the blind reader, who judges
+also a part of an architecture.
 
 The texts of `judgment/` describe their work and their outputs, and the names of the fields here are the ones of those
 texts. The reader receives its contract, the proposed text and the paths of the projects, and it cannot find the rest by
@@ -32,6 +33,10 @@ REQUIREMENT_OUTCOME = "requirement"
 DISCARD_OUTCOME = "discard"
 CHANGE_KINDS = ("requirement-status", "task-cell", "viewpoint-update", "other")
 READER_TOOLS = "Read,Grep,Glob"
+READER_ACTIVITY = "blind-reader"
+READER_TITLE = "lettore cieco"  # it names no object: the reader must not know which one it reads
+# A copy of the file of the Requests can be in any folder of a project.
+HIDDEN_NAMES = (Path(WORK_REQUESTS_PATH).name, ".git", ".git/**")
 
 FULL_TEXT = {"type": "string", "pattern": r"\S"}
 
@@ -255,26 +260,31 @@ class ArchitectConversation(Conversation):
 
 
 class ReaderConversation(Conversation):
-    """It judges one text, in one turn: a second one would pay again for the whole context."""
+    """It judges one text, in one turn: a second one would pay again for the whole context. `hidden_names` are the files
+    that it cannot read in any folder of a project, in addition to HIDDEN_NAMES."""
 
     turn_environment = NO_GIT_STATUS
 
-    def __init__(self, project_root: Path, projects: dict[str, str], title: str, setting: ModelSetting):
+    def __init__(self, project_root: Path, projects: dict[str, str], title: str, setting: ModelSetting,
+                 hidden_names: Sequence[str] = ()):
         readable_roots = readable_folders(projects)
         super().__init__(project_root, title, setting, [
             "--safe-mode", "--strict-mcp-config", "--tools", READER_TOOLS,
             "--permission-mode", "dontAsk", "--permission-prompts", "none",
             "--allowedTools", *(read_rule(readable_root / "**") for readable_root in readable_roots),
-            # A copy of the file of the Requests can be in any folder of a project.
             "--disallowedTools", *(read_rule(readable_root / "**" / hidden_name) for readable_root in readable_roots
-                                   for hidden_name in (Path(WORK_REQUESTS_PATH).name, ".git", ".git/**")),
+                                   for hidden_name in (*HIDDEN_NAMES, *hidden_names)),
         ])
         self.projects = projects
 
-    def read_text(self, judged_text: str) -> Reading:
+    def read_text(self, judged_text: str, delegated_points: Sequence[str] = ()) -> Reading:
+        """The delegated points are not a part of the text: the reader receives them to leave them closed."""
+        point_lines = "".join(f"- {delegated_point}\n" for delegated_point in delegated_points)
+        delegated_block = f"# I punti già delegati\n\n{point_lines}\n" if delegated_points else ""
         output_fields = self.request_object(
             f"{READER_CONTRACT_PATH.read_text(encoding='utf-8').strip()}\n\n---\n\n"
-            f"<testo>\n{judged_text.strip()}\n</testo>\n\n{projects_description(self.projects)}", READING_SCHEMA)
+            f"<testo>\n{judged_text.strip()}\n</testo>\n\n{delegated_block}{projects_description(self.projects)}",
+            READING_SCHEMA)
         try:
             return Reading(self.session_id, tuple(BlockingPoint(**fields) for fields in output_fields["blocking"]),
                            tuple(output_fields["delegated"]), output_fields["reason"])
