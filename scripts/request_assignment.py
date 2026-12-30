@@ -150,7 +150,8 @@ class AssignmentConversation(Conversation):
 
 
 class RequestAssignment:
-    """Writes in the row of a Request the link to its Vision, and the Request in the Vision, with one commit."""
+    """Writes in the row of a Request the link to its Vision, and the Request in the Vision, with one commit, which also
+    holds the link in the table of the areas when it creates the Vision of an area."""
 
     def __init__(self, work_request: WorkRequest, setting: ModelSetting):
         self.work_request = work_request
@@ -201,6 +202,7 @@ class RequestAssignment:
         project_root, request_id = self.work_request.project_root, self.work_request.request_id
         chosen_area, chosen_vision = options.chosen_area(choice), options.chosen_vision(choice)
         vision_changes = self.vision_changes(chosen_vision, choice) if chosen_vision else []
+        routing_file = self.committed_routing_file() if chosen_area and not chosen_vision else None
         self.work_request.refresh()
         if project_options(project_root) != options:
             raise ProjectChanged
@@ -208,11 +210,21 @@ class RequestAssignment:
             if chosen_area:
                 print(f"area «{chosen_area.name}»: {chosen_vision.vision_id}")
             return self.commit_row(chosen_vision, *vision_changes)
-        if chosen_area:
-            raise InvalidRequest(f"the area «{chosen_area.name}» has no Vision yet")
-        vision = new_vision(project_root, choice.new_name, choice.new_purpose, choice.new_slug)
+        vision_name = chosen_area.name if chosen_area else choice.new_name
+        vision = new_vision(project_root, vision_name, choice.new_purpose, choice.new_slug)
         vision_text = new_vision_text(vision, request_id, choice.request_summary, session_id)
-        return self.commit_row(vision, FileChange(RepositoryFile(project_root, vision.relative_path), vision_text))
+        file_changes = [FileChange(RepositoryFile(project_root, vision.relative_path), vision_text)]
+        if routing_file:
+            print(f"area «{chosen_area.name}»: {vision.vision_id}, new")
+            file_changes.append(FileChange(routing_file, options.declared_areas.with_vision(chosen_area, vision)))
+        return self.commit_row(vision, *file_changes)
+
+    def committed_routing_file(self) -> RoutingFile:
+        """The file of the areas, whose commit must not hold a change of another session."""
+        routing_file = RoutingFile(self.work_request.project_root)
+        if not routing_file.wait_for_commit():
+            raise InvalidRequest(f"{ROUTING_PATH} has a change of another session that is not committed")
+        return routing_file
 
     def vision_changes(self, vision: Vision, choice: VisionChoice) -> list[FileChange]:
         """The change of a Vision that receives the Request; none, with the reason printed, when it cannot be written."""
