@@ -17,7 +17,7 @@ $ARGUMENTS
 
 - **la direttiva comprende** l'`architecture/` di questo progetto e quella di ogni altro progetto del registro che il tema tocca. Ogni oggetto viene scritto nel progetto che riguarda, e un oggetto su più progetti nel progetto degli oggetti comuni
 - **la direttiva non comprende il prodotto**: descrivi il cambiamento, e non modificare il codice. Il lavoro viene eseguito dopo, a partire dal record della roadmap
-- **tre scelte restano all'umano**: il sì a una parte (§La richiesta del sì), lo scarto di una Request e la risposta a un quesito. Decidi tu ciò che è reversibile, e registralo
+- **quattro scelte restano all'umano**: il sì a una parte (§La richiesta del sì), il sì a una modifica delle aree (§Il file delle aree), lo scarto di una Request e la risposta a un quesito. Decidi tu ciò che è reversibile, e registralo
 
 Se il tema è vuoto e la chat non ne contiene già uno, chiedi all'umano su che cosa vuole lavorare. Se la dichiarazione arriva a metà della chat, il tema e le decision già prese restano validi: scrivi subito gli oggetti che aspettavano la direttiva.
 
@@ -30,7 +30,7 @@ Se il tema è vuoto e la chat non ne contiene già uno, chiedi all'umano su che 
 Prima di scrivere un oggetto carica la skill `loom-architect:write-object`, che ne contiene il formato e i criteri d'uso.
 
 1. **Leggi lo stato attuale** del tema: gli oggetti di `architecture/` che lo riguardano, le open question e le change request aperte, la roadmap, le Request da cui il tema deriva. Se un ADR ha già deciso il punto, riferiscilo prima di proporre altro
-2. **Scegli la Vision e la parte.** Usa la Vision dell'area, oppure creane una. Scrivi nella sua tabella i punti a cui il disegno deve rispondere, e scegli quali requirement consegna la parte. Una Vision ha una sola parte in lavorazione alla volta
+2. **Scegli la Vision e la parte.** Usa la Vision dell'area, oppure creane una. Scrivi nella sua tabella i punti a cui il disegno deve rispondere, e scegli quali requirement consegna la parte. Una Vision ha una sola parte in lavorazione alla volta. In un progetto che dichiara le proprie aree applica anche §Il file delle aree
 3. **Mostra il disegno dal primo turno**, su una pagina quando la parte la richiede (§La pagina), e discutilo con l'umano finché nessun quesito è aperto. Ogni quesito riporta le alternative e la tua raccomandazione
 4. **Scrivi i documenti** quando nessun quesito è aperto (§I documenti)
 5. **Porta a verde i quattro test**, scegliendo ogni volta la mossa dal loro esito (§I test e la mossa successiva)
@@ -158,6 +158,29 @@ Committa il file ed esegui il push, poi concludi con questo messaggio per l'uman
 
 - **quando la Vision scelta dal triage non è quella giusta**, sposta la Request: sostituisci il link nella riga, e aggiorna il field `requests` e la sezione `## Le Request` di tutte e due le Vision, in un solo commit
 - **quando una Request non serve**, proponi all'umano lo scarto con il motivo. Se l'umano è d'accordo la riga passa a `discarded`, e il motivo segue il link
+
+## Il file delle aree
+
+**Un progetto può dichiarare le aree delle proprie Request nel file `architecture/standards-library/request-routing.md`**, da cui il triage ricava la Vision di ogni Request. Se il progetto non ha il file, ignora questa sezione e non proporre di crearlo: la creazione spetta all'umano. Un file in `draft` segue le stesse regole, e il passaggio ad `approved` spetta all'umano.
+
+**Il testo appartiene all'umano: proponi la modifica, e scrivila soltanto dopo il suo sì.** Le proposte sono due:
+
+- **quando hai spostato una Request che il triage ha assegnato alla Vision sbagliata**, proponi la modifica della riga o della linea guida che avrebbe evitato l'errore. Lo spostamento non aspetta il sì. Se il testo indica già l'area giusta, riferiscilo all'umano e non proporre niente
+- **quando sviluppi una Vision che la tabella non elenca**, proponi la riga della sua area, con le celle Comprende, Non comprende e Vision
+
+**Ogni proposta ha una domanda propria**, con il testo di oggi accanto a quello proposto. Ponila quando la modifica emerge, una volta sola per chat, e mai nel messaggio che chiede il sì a una parte:
+
+- **il sì a una parte non vale per le aree**, e una proposta senza risposta non blocca la parte
+- **fino al sì il file resta identico**, e non scrivere nemmeno l'ADR della modifica
+- **dopo il sì** scrivi il solo testo approvato e il suo ADR, nello stesso commit. Una modifica che l'umano ha dettato non richiede un secondo sì
+- **dopo un no** il file resta com'è, e il rifiuto non richiede un ADR
+- **senza una risposta** riporta la proposta nel messaggio finale
+
+**Aggiorna invece senza chiedere la sola cella Vision, quando fondi, dividi o elimini una Vision.** Una cella che indica una Vision inesistente ferma il triage di ogni Request del progetto. Lo stesso commit contiene la modifica delle Vision, la cella e lo spostamento delle loro Request:
+
+- **fusione**: ogni cella che indicava la Vision assorbita riceve il link a quella che resta. Due aree possono indicare la stessa Vision
+- **divisione**: la cella conserva la Vision che corrisponde a «Comprende». Per l'altra proponi un'area
+- **eliminazione senza una sostituta**: svuota la cella, e lascia la riga. La prossima Request dell'area crea una Vision
 
 ## Il giudizio di una Request
 
