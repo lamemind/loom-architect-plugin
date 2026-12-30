@@ -96,7 +96,7 @@ I primi tre test, cioè la copertura, le tabelle di verità e il confronto, sono
 | il lettore cieco è rosso, e il comando lo segnala | porta i punti nei quesiti |
 | i quattro test sono verdi | chiede il sì |
 
-- **aspetta le risposte**: concludi il turno con i quesiti, e non scrivere documenti
+- **aspetta le risposte**: concludi il turno con i quesiti, e non scrivere documenti. Fa eccezione un quesito emerso in questo turno, che in chat si perderebbe: aggiungilo alla tabella della Vision, e scrivi la sua open question
 - **corregge la parte**: correggi ogni problema stampato. Aggiungi ogni punto `blocking` alla tabella della Vision, poi rispondi nel testo, oppure escludi il punto con un limite. Se sposti il punto in `delegated` il testo non cambia e il lettore resta rosso: lancia allora una lettura nuova
 - **lancia il lettore**: non chiedere all'umano. Esegui il comando in background, perché una lettura dura alcuni minuti, e committa `reader-results.json` appena termina:
 
