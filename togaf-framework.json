@@ -123,7 +123,7 @@
       "objectPath": "standards-library/",
       "formatPath": "formats/architecture-standard.md",
       "indexSummary": "regole di ogni lavoro, come le coding convention",
-      "useWhen": "una regola vincola il modo in cui ogni lavoro viene eseguito, come una coding convention, un lessico o una delega dell'umano",
+      "useWhen": "una regola vincola il modo in cui ogni lavoro viene eseguito, come una coding convention, un lessico o una delega dell'umano, oppure stabilisce le aree a cui il triage assegna le Request del progetto",
       "avoidWhen": "la regola orienta le scelte di chi progetta, e allora è un principle. Una regola su una sola feature è un requirement",
       "endsWhen": "un ADR lo sostituisce o lo rimuove"
     },
