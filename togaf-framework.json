@@ -122,7 +122,7 @@
       "outsideCycle": true,
       "objectPath": "standards-library/",
       "formatPath": "formats/architecture-standard.md",
-      "indexSummary": "regole che chi esegue il lavoro rispetta, come le coding convention",
+      "indexSummary": "regole di ogni lavoro, come le coding convention",
       "useWhen": "una regola vincola il modo in cui ogni lavoro viene eseguito, come una coding convention, un lessico o una delega dell'umano",
       "avoidWhen": "la regola orienta le scelte di chi progetta, e allora è un principle. Una regola su una sola feature è un requirement",
       "endsWhen": "un ADR lo sostituisce o lo rimuove"
@@ -176,7 +176,7 @@
       "isEnabled": true,
       "objectPath": "architecture-work-requests.md",
       "formatPath": "formats/request-for-architecture-work.md",
-      "indexSummary": "le Request, cioè le idee che l'umano non esegue subito",
+      "indexSummary": "Request, cioè idee che l'umano non esegue subito",
       "useWhen": "l'umano affida un'idea che non esegue subito, in ogni chat e senza valutarla",
       "avoidWhen": "l'umano chiede di eseguire subito il lavoro, oppure il fatto è emerso da un lavoro e non dall'umano, e allora è una change request",
       "endsWhen": "una Request piccola viene consegnata, l'umano usa il risultato delle altre per un lavoro vero, oppure conferma lo scarto con un motivo. La riga resta nel file"
@@ -219,7 +219,7 @@
       "isEnabled": true,
       "objectPath": "capability-assessments/",
       "formatPath": "formats/capability-assessment.md",
-      "indexSummary": "stato attuale e stato voluto di una funzione",
+      "indexSummary": "stato attuale e voluto di una funzione",
       "useWhen": "l'umano vuole confrontare ciò che una funzione dell'organizzazione è in grado di fare oggi con il livello che vuole raggiungere",
       "avoidWhen": "il testo descrive un'abilità del business che cresce per increment, che è una Business Capability, oppure lo stato di una feature, che si legge nei suoi requirement",
       "endsWhen": "non finisce: viene aggiornato sul posto, e la sua storia si legge in git"
@@ -235,7 +235,7 @@
       "isEnabled": true,
       "objectPath": "stakeholder-map.md",
       "formatPath": "formats/stakeholder-map.md",
-      "indexSummary": "stakeholder del progetto, con il loro concern",
+      "indexSummary": "stakeholder del progetto e loro concern",
       "useWhen": "il progetto ha stakeholder oltre all'umano, oppure uno stakeholder entra, esce o cambia ruolo",
       "avoidWhen": "l'umano è l'unico stakeholder. Un registro già tenuto dal team del cliente non viene copiato: la mappa ne classifica gli stakeholder principali e rimanda al registro",
       "endsWhen": "non finisce: viene aggiornata quando cambiano gli stakeholder"
@@ -268,6 +268,23 @@
       "endsWhen": "la view non esiste più"
     },
     {
+      "typeId": "architecture-view",
+      "togafName": "Architecture View",
+      "shortLabel": "view",
+      "phaseIds": ["B", "C", "D"],
+      "isDeliverable": false,
+      "typeDefinition": "la rappresentazione di un sistema dal punto di vista di un insieme di concern, con cui uno stakeholder verifica che il disegno vi risponda",
+      "togafSource": "C220-Part0e §4.20, C220-Part4e §3.1",
+      "isEnabled": true,
+      "hasFrontMatter": false,
+      "objectPath": "views/",
+      "formatPath": "formats/architecture-view.md",
+      "indexSummary": "pagina e dati della parte in lavorazione di una Vision",
+      "useWhen": "un agente disegna una parte di una Vision, cioè ciò che l'umano approva con un solo sì: ne scrive i dati e, quando la parte ha schermate, stati o condizioni, la pagina",
+      "avoidWhen": "la view è una schermata o un documento del prodotto in uso, e allora le sue domande si trovano in un viewpoint. Una regola verificabile è un requirement, e il perché di una scelta è un ADR",
+      "endsWhen": "la parte successiva della stessa Vision ne riscrive i file, e quelli precedenti restano nella storia di git"
+    },
+    {
       "typeId": "architecture-definition-document",
       "togafName": "Architecture Definition Document",
       "shortLabel": "Definition Document",
@@ -278,7 +295,7 @@
       "isEnabled": true,
       "objectPath": "architecture-definition-documents/",
       "formatPath": "formats/architecture-definition-document.md",
-      "indexSummary": "com'è oggi, come sarà e che cosa manca, per una Vision approvata",
+      "indexSummary": "baseline, target e distanza, per una Vision approvata",
       "useWhen": "l'umano ha approvato una Vision, e il cambiamento riguarda più oggetti",
       "avoidWhen": "cambia un solo processo, una sola capability o un solo requirement, e allora il cambiamento si descrive in quell'oggetto",
       "endsWhen": "a lavoro concluso la target viene trasferita in `landscape/`, `capabilities/` e `requirements/`, e il file viene eliminato"
@@ -328,7 +345,7 @@
       "isEnabled": true,
       "objectPath": "capabilities/",
       "formatPath": "formats/business-capability.md",
-      "indexSummary": "Business Capability, con la baseline, il target e gli increment",
+      "indexSummary": "Business Capability, con baseline, target e increment",
       "useWhen": "un'abilità del business cresce per increment attraverso più task, per esempio un'automazione che viene accesa per livelli",
       "avoidWhen": "una feature non cresce per increment, e allora la descrive il suo file di `requirements/`. Un componente non è una capability",
       "endsWhen": "ogni increment è in uso: la capability resta come descrizione della baseline"
@@ -539,7 +556,7 @@
       "isEnabled": true,
       "objectPath": "requirements/",
       "formatPath": "formats/architecture-requirements-repository.md",
-      "indexSummary": "requirement di ogni feature in uso, con il loro stato",
+      "indexSummary": "requirement delle feature in uso, con lo stato",
       "useWhen": "una feature in uso, o un lavoro deciso, deve soddisfare una regola che un comando, l'umano o un agente può verificare",
       "avoidWhen": "la frase descrive una sequenza di fasi, che è un processo di `landscape/`, oppure un perché, che è un ADR",
       "endsWhen": "la regola non vale più: la riga viene rimossa, e il suo id resta fra i ritirati"
@@ -575,12 +592,14 @@
     {"fromId": "architecture-vision", "toId": "architecture-requirements-repository", "whatHappens": "la Vision contiene i primi requirement ad alto livello", "ruleSource": "C220-Part1e §13.5.2"},
     {"fromId": "architecture-vision", "toId": "business-capability", "whatHappens": "la Vision indica le capability mancanti", "ruleSource": "C220-Part1e §3.3.4, §9.3.9"},
     {"fromId": "architecture-vision", "toId": "architecture-definition-document", "whatHappens": "il documento sviluppa il quadro che la Vision riassume, e comincia dopo che l'umano l'ha approvata", "ruleSource": "C220-Part1e §3.4; C220-Part4e §4.2.8; regola di questo framework"},
+    {"fromId": "architecture-vision", "toId": "architecture-view", "whatHappens": "ogni parte della Vision ha i propri dati e, quando ha schermate, stati o condizioni, una pagina che l'umano commenta e approva", "ruleSource": "C220-Part1e §3.4; regola di questo framework"},
     {"fromId": "architecture-vision", "toId": "open-question", "whatHappens": "una scelta che aspetta l'umano diventa una open question, che la Vision cita", "ruleSource": "regola di questo framework"},
     {"fromId": "architecture-vision", "toId": "architecture-decision", "whatHappens": "la decision risponde a un punto della Vision", "ruleSource": "regola di questo framework"},
     {"fromId": "architecture-vision", "toId": "architecture-roadmap", "whatHappens": "il lavoro che la Vision richiede diventa un record, che l'umano conferma", "ruleSource": "regola di questo framework"},
     {"fromId": "capability-assessment", "toId": "architecture-definition-document", "whatHappens": "i limiti dell'organizzazione orientano la target", "ruleSource": "C220-Part1e §3.3.4"},
     {"fromId": "stakeholder-map", "toId": "architecture-viewpoint", "whatHappens": "ogni concern richiede una view", "ruleSource": "C220-Part1e §3.3.2; C220-Part4e §3.2.2"},
     {"fromId": "architecture-viewpoint", "toId": "architecture-definition-document", "whatHappens": "il documento contiene le view dei viewpoint scelti", "ruleSource": "C220-Part1e §4.4"},
+    {"fromId": "architecture-view", "toId": "architecture-definition-document", "whatHappens": "la pagina e il documento descrivono la stessa parte, e il documento nomina ogni requirement elencato nei dati della view", "ruleSource": "C220-Part1e §4.4; regola di questo framework"},
     {"fromId": "reference-material", "toId": "architecture-definition-document", "whatHappens": "i materiali di riferimento servono a progettare", "ruleSource": "C220-Part4e §7.3.1"},
     {"fromId": "architecture-standard", "toId": "architecture-definition-document", "whatHappens": "l'architettura rispetta gli standard", "ruleSource": "C220-Part4e §7.4.1; C220-Part1e §4.3.8"},
     {"fromId": "architecture-requirements-repository", "toId": "architecture-definition-document", "whatHappens": "il disegno viene provato contro i requirement", "ruleSource": "C220-Part1e §4.3.4"},

@@ -34,7 +34,7 @@ Quando un tipo non è abilitato il secondo comando indica che cosa usare al suo 
 
 **La lingua.** Il testo e i titoli sono scritti nella lingua del progetto. I nomi e i valori dei field del front matter restano in inglese.
 
-**Il front matter** comincia con `type`, `id` e `status`. L'`id` è quello indicato dal formato, e lo slug senza la data quando il file non ha un numero. Il field `togaf` contiene il riferimento alla sezione di TOGAF 10.
+**Il front matter** comincia con `type`, `id` e `status`, e manca soltanto nei tipi il cui formato lo dichiara. L'`id` è quello indicato dal formato, e lo slug senza la data quando il file non ha un numero. Il field `togaf` contiene il riferimento alla sezione di TOGAF 10.
 
 - **`session`** è l'id della conversazione in cui l'oggetto viene creato, che leggi dalla variabile d'ambiente `CLAUDE_CODE_SESSION_ID`
 - **ogni data è scritta in un posto solo.** Le date del front matter cambiano con le revisioni, tranne `approved`
