@@ -3,11 +3,11 @@
 
 Usage:
   triage.py enqueue --delegation <file> --projects <registry.json> --shared <folder>
-                    [--project-settings <path>] [--shuttle-home <folder>] [--dry-run]
+                    [--project-settings <path>] [--orchestrator-states <path>] [--shuttle-home <folder>] [--dry-run]
                     (--project <id> (<request>... | --every-open) | --every-project) [--work-requests]
   triage.py enqueue <the same options> --earlier-proposals (--project <id> [<request>...] | --every-project)
   triage.py run --project <id> --delegation <file> --projects <registry.json> --shared <folder>
-                [--project-settings <path>] [--earlier-proposals] <request>
+                [--project-settings <path>] [--orchestrator-states <path>] [--earlier-proposals] <request>
   triage.py answer --project <id> --projects <registry.json> --decision approve|reject [--permission-mode <mode>]
                    [--shuttle-home <folder>] <request>
   triage.py run-answer (--decision approve|reject | --decision delegate --delegation-row <row>)
@@ -22,7 +22,8 @@ check-delegation.py describes. --projects is the registry, a JSON file with the 
 can read the files of all of them. --shared is the folder `architecture/` with the objects common to several projects.
 --project-settings is the path, from the root of a project, of the JSON file whose key `permissionMode` is the
 permission mode of its conversations: an execution under the delegation works with it, and with `manual`, which cannot
-write, when the option, the file or the key is missing, or when the mode skips the permissions.
+write, when the option, the file or the key is missing, or when the mode skips the permissions. --orchestrator-states
+is the path, from the root of a project, of the folder with the states of the orchestrators, for the judgment alone.
 
 `enqueue` writes one job for each request in the lane `triage` of the queue of the shuttle: --shuttle-home, or
 $LOOM_SHUTTLE_HOME. The blocking requests come first. A request can receive a triage when its status is `open`, so that
@@ -91,6 +92,9 @@ A Request is a row of a file that every session shares, and its triage gives it 
 - a Vision with a change of another session, which waits up to LOCK_ATTEMPTS seconds, or out of its format, stays as it
   is: the row alone is written, and the output says why. When the Visions change during the choice, the choice is made
   again with the new list. `discarded` concerns a change of the row of the Request alone
+- after the commit of an assignment, and before its push, `run` enqueues the judgment of the Request with
+  judge-request.py, and prints the name of its job. It needs --project-settings and --orchestrator-states. Without them,
+  or when that command refuses, the output says why, and the outcome is still `assigned`: nothing enqueues it again
 - --earlier-proposals takes the Requests that an earlier version of this command left `proposed` with another outcome than
   `discard`, also after a triage without a result. Their proposal stays in the file, for whoever designs the Vision. No
   other command assigns them
@@ -126,6 +130,7 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))  # -I leaves out the folder of the script
 
 from activity_models import activity_setting, resumed_setting  # noqa: E402
+from assignment_judgment import enqueue_judgment  # noqa: E402
 from change_request import (  # noqa: E402
     ARCHIVE_OUTCOME, REQUESTS_FOLDER, Proposal, RequestFile, applied_text, human_closed_text, proposal_outcome,
     proposal_summary,
@@ -134,10 +139,11 @@ from conversation import ConversationError  # noqa: E402
 from delegation import (  # noqa: E402
     KNOWN_OUTCOMES, InvalidDelegation, load_case_types, load_delegation, load_projects, read_table, refusal_reason,
 )
+from delivery_job import DeliveryOptions  # noqa: E402
 from job_queue import (  # noqa: E402
-    DEFAULT_PERMISSION_MODE, PERMISSION_MODES, WrongUsage, absolute_path, check_shuttle_home, project_permission_mode,
-    read_json_object, request_of_job, requests_of_jobs, slug_text, unfinished_jobs, utc_stamp, write_job,
-    write_spent_tokens,
+    DEFAULT_PERMISSION_MODE, PERMISSION_MODES, WrongUsage, absolute_path, check_shuttle_home, project_path,
+    project_permission_mode, read_json_object, request_of_job, requests_of_jobs, slug_text, unfinished_jobs, utc_stamp,
+    write_job, write_spent_tokens,
 )
 from repository_file import InvalidRequest, RequestChanged  # noqa: E402
 from request_assignment import RequestAssignment  # noqa: E402
@@ -406,6 +412,7 @@ def triage_job(project_id: str, request_file: RequestFile, arguments: argparse.N
             "--projects", str(arguments.projects), "--shared", str(arguments.shared),
             *(["--user-file", str(arguments.user_file)] if arguments.user_file else []),
             *(["--project-settings", arguments.project_settings] if arguments.project_settings else []),
+            *(["--orchestrator-states", arguments.orchestrator_states] if arguments.orchestrator_states else []),
             *(["--earlier-proposals"] if arguments.earlier_proposals else []),
             request_file.request_address,
         ],
@@ -560,12 +567,21 @@ def open_conversation(
         activity_setting(TRIAGE_ACTIVITY, arguments.user_file))
 
 
+def shuttle_home_of(run_folder: str) -> Path:
+    return Path(run_folder).resolve().parent.parent  # the folder of a job is <home>/runs/<id>
+
+
 def run_assignment(work_request: WorkRequest, run_folder: str, arguments: argparse.Namespace) -> str:
-    """Assigns the Request to a Vision, and returns the last line of the output."""
+    """Assigns the Request to a Vision, enqueues its judgment, and returns the last line of the output."""
     assignment = RequestAssignment(work_request, activity_setting(TRIAGE_ACTIVITY, arguments.user_file))
     try:
         if not assignment.assign():
             return f"refused  {arguments.request}"
+        # Before the push, which can take minutes: nothing would enqueue the judgment after an interruption.
+        print(enqueue_judgment(
+            arguments.project_id, work_request.request_address, arguments.shared, shuttle_home_of(run_folder),
+            DeliveryOptions(arguments.projects, arguments.project_settings, arguments.orchestrator_states,
+                            arguments.user_file)))
         return f"assigned  {arguments.request}  {push_result(work_request)}"
     finally:
         write_spent_tokens(run_folder, assignment.spent_tokens)
@@ -586,8 +602,7 @@ def run_examination(request_file: RequestFile, run_folder: str, arguments: argpa
         outcome = settle_request(request_file, conversation, proposal, delegation_row, arguments.delegation.name)
         push_outcome = "" if outcome == "refused" else f"  {push_result(request_file)}"
         if outcome == "proposed" and delegation_row and proposal.needs_conversation:
-            shuttle_home = Path(run_folder).resolve().parent.parent  # the folder of a job is <home>/runs/<id>
-            if enqueue_execution(request_file, delegation_row, shuttle_home, arguments):
+            if enqueue_execution(request_file, delegation_row, shuttle_home_of(run_folder), arguments):
                 outcome = "delegated"
         return f"{outcome}  {arguments.request}{push_outcome}"
     finally:
@@ -729,6 +744,8 @@ def parse_arguments() -> argparse.Namespace:
                                   help="the Requests with a proposal from before the Visions, except the discards")
     triage_arguments.add_argument("--project-settings", metavar="PATH",
                                   help="the JSON file with the key permissionMode, from the root of a project")
+    triage_arguments.add_argument("--orchestrator-states", type=project_path, metavar="PATH",
+                                  help="the folder with the states of the orchestrators, from the root of a project")
     queue_arguments = argparse.ArgumentParser(add_help=False)
     queue_arguments.add_argument("--shuttle-home", type=absolute_path, default=os.environ.get("LOOM_SHUTTLE_HOME"))
     answer_arguments = argparse.ArgumentParser(add_help=False)

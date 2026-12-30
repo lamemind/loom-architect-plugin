@@ -237,7 +237,8 @@ Exit code di `run`: **0** il job ha lavorato, con qualunque esito · **1** guast
 ```bash
 loom-architect-plugin/scripts/triage.py enqueue --delegation <delegation-file> \
   --projects <registry.json> --shared <architecture-folder> --shuttle-home <shuttle-folder> \
-  [--user-file <choices.json>] [--project-settings <path>] [--work-requests] [--dry-run] \
+  [--user-file <choices.json>] [--project-settings <path>] [--orchestrator-states <path>] \
+  [--work-requests] [--dry-run] \
   (--project <id> (<change-request>... | --every-open) | --every-project)
 ```
 
@@ -254,6 +255,7 @@ Una change request può ricevere un triage quando il suo `status` vale `open`, q
 - **`--shared`** è la cartella `architecture/` con gli oggetti comuni a più progetti
 - **`--user-file`** è il file con il modello e l'effort che l'utente ha scelto per ogni attività. Senza l'argomento, o senza il file, valgono i default dichiarati in `loom-activities.json`, cioè `claude-opus-5-6` a `medium`
 - **`--project-settings`** è il path, dalla root di ogni progetto, del file JSON la cui chiave `permissionMode` contiene il permission mode delle conversazioni del progetto. Un'esecuzione entro la delega lavora con quel mode. Senza l'argomento, il file o la chiave vale `manual`, e lo stesso vale con `bypassPermissions`: con `manual` la conversazione non può scrivere, quindi si ferma e la change request aspetta l'umano
+- **`--orchestrator-states`** è il path, dalla root di ogni progetto, della cartella con gli state degli orchestrator. Serve soltanto al giudizio che segue l'assegnazione di una Request (§Il giudizio dopo l'assegnazione), e il triage delle change request non lo usa. Il comando rifiuta un path assoluto o che contiene `..`
 - **`--work-requests`** aggiunge le Request a quelle che `--every-open` e `--every-project` comprendono. Senza l'opzione i due comandi accodano le sole change request
 - **`--shuttle-home`** è la cartella di stato dello shuttle. Senza l'argomento vale la variabile `LOOM_SHUTTLE_HOME`
 
@@ -386,6 +388,24 @@ L'ultima riga dell'output del job riporta l'esito:
 
 **`--earlier-proposals` assegna le Request rimaste `proposed` con una proposta scritta prima delle Vision**, tranne quelle con l'esito `discard`. Nessun altro comando le assegna. L'opzione comprende anche una Request il cui ultimo triage è terminato senza una Vision, e la sezione della proposta resta nel file come materiale per chi progetta. Non si usa insieme a `--every-open` o a `--work-requests`.
 
+### Il giudizio dopo l'assegnazione
+
+**Il job che assegna una Vision a una Request ne accoda subito il giudizio** (§Il giudizio di una Request), senza che l'umano o un agente lo chieda. La regola vale per ogni esito `assigned`, anche quando il comando ha scritto la sola riga e quando il push viene rifiutato. Con ogni altro esito il giudizio non viene accodato.
+
+Il job esegue `judge-request.py enqueue` dopo il commit e prima del push, e gli passa le opzioni che ha ricevuto: `--projects`, `--shared`, `--user-file`, `--project-settings` e `--orchestrator-states`. L'output riporta il nome del job del giudizio, prima dell'ultima riga:
+
+```text
+judgment of <project>·RQ<n> enqueued as <job>
+```
+
+**Un accodamento non riuscito non annulla l'assegnazione.** L'ultima riga vale comunque `assigned`, l'exit code è 0, e una riga precedente comincia con `judgment not enqueued:` e riporta il motivo:
+
+- manca `--project-settings` oppure `--orchestrator-states`
+- `judge-request.py` rifiuta la Request, per esempio perché i punti della sua Vision non si possono leggere
+- la coda dello shuttle non è scrivibile
+
+Nessun comando ripete l'accodamento, nemmeno quando il job viene interrotto prima di eseguirlo: in quel caso il giudizio parte su richiesta.
+
 ### Le aree dichiarate da un progetto
 
 **Un progetto può dichiarare a quali aree appartengono le sue Request**, nel file `architecture/standards-library/request-routing.md`. I gruppi di Request non dipendono allora dal loro ordine di arrivo. Il file vale soltanto con lo status `approved`: con un altro status l'assegnazione procede come senza il file, e l'output del job riporta lo status trovato.
@@ -454,7 +474,7 @@ Exit code di `record`: **0** riga conclusa · **1** un guasto, un oggetto che no
 
 ## Il giudizio di una Request
 
-**Il giudizio stabilisce se una Request è piccola, cioè se può essere realizzata senza l'umano, e ne scrive l'esito.** Riguarda una Request `taken`, quindi già assegnata a una Vision, e viene richiesto dall'umano o da una chat.
+**Il giudizio stabilisce se una Request è piccola, cioè se può essere realizzata senza l'umano, e ne scrive l'esito.** Riguarda una Request `taken`, quindi già assegnata a una Vision. Il triage lo accoda per ogni Request a cui assegna una Vision (§Il giudizio dopo l'assegnazione). In ogni altro caso viene richiesto dall'umano o da una chat, per esempio per una Request già giudicata o assegnata da un agente.
 
 ```bash
 loom-architect-plugin/scripts/judge-request.py enqueue --project <id> --projects <registry.json> \
