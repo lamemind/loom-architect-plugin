@@ -41,7 +41,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/state-analysis/collect_state.py" --above "
 
 Una riga `VISION` riporta una Vision con Request in attesa, cioè Request che il triage le ha assegnato e che nessun requirement realizza ancora: la data della più vecchia, i loro id e il nome della Vision. In ogni progetto la prima riga è quella che aspetta da più tempo.
 
-Una riga `GAP` riporta ciò che è già previsto in `architecture/`, che manca e che non ha una task: un increment `target` di una Business Capability, una riga di un Capability Assessment con Voluto `sì`, un requirement non soddisfatto, in parte o rinviato.
+Una riga `GAP` riporta ciò che è già previsto in `architecture/`, che manca e che non ha una task: un increment `target` di una Business Capability, una riga di un Capability Assessment con Voluto `sì`, un requirement non soddisfatto, in parte o rinviato. Lo script esclude i requirement elencati nella sezione «I requirement in draft» del loro file: una chat di architettura ci lavora già, oppure l'umano li ha sospesi.
 
 Leggi poi `architecture/roadmap.md`, la roadmap di ogni altro progetto sopra la soglia che ne ha una, e `.state-analysis/journal.md`, che contiene le analisi precedenti con le risposte dell'umano.
 

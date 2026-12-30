@@ -5,7 +5,7 @@ Reads the files of the projects and never writes. The position of a task is the 
 roadmap, `blocked by` an open dependency, `unplaced`. The `open` Requests are printed for every project, also below the
 attention threshold, because an idea of the human waits there. So are the Visions whose Requests no requirement realizes
 yet, from the one that waits the longest. A gap is something the architecture already wants, that is
-missing and has no task: an increment of a capability, a row of an assessment, a requirement.
+missing and has no task: an increment of a capability, a row of an assessment, a requirement that is not in draft.
 
 What waits for an answer of the human, a proposal, a draft or an open question, is only counted in the totals: its list
 comes from scripts/awaiting-human.py.
@@ -30,10 +30,12 @@ from project_files import (  # noqa: E402
     FileReader, Project, find_registry, first_heading, front_matter, load_projects, read_text, section_lines,
 )
 from vision_points import lacks_page_to_approve  # noqa: E402
+from work_package import InvalidWorkPackage, named_requirements  # noqa: E402
 
 WAITING_STATUSES = {"open", "proposed"}
 VISION_LINK = re.compile(r"\]\((architecture-visions/[^)#]+)\)")
 REQUIREMENT_LINK = re.compile(r"\]\([^)]*requirements/")
+DRAFT_REQUIREMENTS_SECTION = "I requirement in draft"
 OPEN_REQUIREMENT_STATES = ("non soddisfatto", "in parte", "rinviato")
 REQUEST_STATUSES = {*WAITING_STATUSES, "taken", "closed", "discarded"}
 CLOSED_GLYPH = "✔"
@@ -262,6 +264,21 @@ def folder_records(loom_project: Project, folder_name: str) -> list[tuple[str, d
     ]
 
 
+def draft_requirements(loom_project: Project) -> set[str]:
+    """The requirements, new or modified, whose text the human has not approved: a chat already works on them, or the
+    human has suspended them. A line that cannot be read excludes none, so its requirements stay among the gaps."""
+    draft_ids: set[str] = set()
+    for file_path in loom_project.architecture_files("requirements/*.md"):
+        for text_line in section_lines(read_text(file_path), DRAFT_REQUIREMENTS_SECTION):
+            try:
+                named_ids, ranged_ids = named_requirements(text_line, loom_project.project_name)
+            except InvalidWorkPackage:
+                continue
+            draft_ids |= {f"R{number}" for project_name, number in named_ids | ranged_ids
+                          if project_name == loom_project.project_name}
+    return draft_ids
+
+
 def architecture_gaps(loom_project: Project) -> list[tuple[str, str, str]]:
     """The name, the state and the text of what is wanted and missing. A gap with a task is already among the tasks."""
     found_gaps = []
@@ -272,11 +289,12 @@ def architecture_gaps(loom_project: Project) -> list[tuple[str, str, str]]:
     for assessment_name, table_record in folder_records(loom_project, "capability-assessments"):
         if table_record.get("Voluto") == "sì" and table_record.get("Oggi") != "in uso":
             found_gaps.append((assessment_name, table_record.get("Oggi", ""), next(iter(table_record.values()))))
+    draft_ids = draft_requirements(loom_project)
     for _, table_record in folder_records(loom_project, "requirements"):
-        requirement_state = table_record.get("Stato", "")
+        requirement_id, requirement_state = table_record.get("Id", ""), table_record.get("Stato", "")
         is_open_requirement = requirement_state.startswith(OPEN_REQUIREMENT_STATES)
-        if is_open_requirement and not table_record.get("Task"):
-            found_gaps.append((table_record.get("Id", ""), requirement_state, table_record.get("Requirement", "")))
+        if is_open_requirement and not table_record.get("Task") and requirement_id not in draft_ids:
+            found_gaps.append((requirement_id, requirement_state, table_record.get("Requirement", "")))
     return found_gaps
 
 
