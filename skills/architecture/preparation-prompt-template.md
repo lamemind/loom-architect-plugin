@@ -23,7 +23,8 @@ Queste sono le parole della mia delega, e valgono per tutta la chat:
 - `{{il path della roadmap}}`, il record {{il numero del record}}
 - {{la Vision e il Definition Document, con i path}}
 - {{i requirement della parte, con il path di ogni file, le voci che li riguardano in «La verifica» e i limiti. Nomina anche un requirement vicino che non fa parte del lavoro}}
-- {{gli ADR, i processi e gli altri oggetti di cui il lavoro ha bisogno, con i path}}
+- {{gli ADR, i processi e gli altri oggetti di cui il lavoro ha bisogno, con i path. Comprendi ogni ADR citato nella colonna Fonte dei requirement nominati qui sopra, anche di quelli vicini. Un testo di un plugin si cita con il nome del plugin e con il path al suo interno, perché la cartella installata cambia}}
+- {{gli oggetti vicini sospesi, in draft o in revisione, con la frase «Niente di ciò che prepari deve dipenderne». Cercali fra i work package in attesa della roadmap e nelle sezioni «I requirement in draft». Senza oggetti elimina questa voce}}
 - **la pagina che ho approvato**, {{il path della pagina e il commit del sì. Senza una pagina elimina questa voce}}: aprila e usala. Se la cartella contiene già la parte successiva, leggi i file di quel commit
 - {{il codice che il lavoro modifica, quanto basta per dividere le task}}
 
@@ -51,7 +52,7 @@ Dove la pagina e un requirement divergono prevale il requirement, e la differenz
 
 ## Attenzioni di questo work package
 
-{{un elenco con i rischi tecnici, l'ordine da rispettare, i lavori in corso sugli stessi file, i repo coinvolti, le prove che costano e le azioni riservate all'umano}}
+{{un elenco con i rischi tecnici, l'ordine, dichiarando se è un vincolo o un consiglio, i lavori in corso sugli stessi file, i repo coinvolti, quando esce una versione e che cosa non deve mostrare a metà del lavoro, le prove che richiedono un modello vero, i prodotti in uso che nessun agente riavvia o ferma, e le azioni riservate all'umano, anche durante i preflight}}
 
 ## Alla fine
 
