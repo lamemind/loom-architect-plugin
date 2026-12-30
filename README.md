@@ -74,6 +74,8 @@ loom-architect-plugin/scripts/framework.py index
 - **la mossa dell'agente** dipende dall'esito dei quattro test (§I test di una parte), e la richiesta del sì arriva quando sono tutti verdi. Prima di chiederlo l'agente assegna ogni lacuna che ha trovato: un quesito, una correzione oppure un punto delegato
 - **una decision isolata**, che non genera lavoro, richiede il solo ADR
 
+**In un progetto che dichiara le proprie aree l'agente mantiene anche quel file** (§Le aree dichiarate da un progetto). Propone una modifica del testo con una domanda propria, separata dal sì a una parte.
+
 **Soluzione provvisoria**: dopo il sì l'agente scrive il prompt per un agente nuovo che prepara il lavoro, dal template `skills/architecture/preparation-prompt-template.md`. La preparazione automatica lo sostituirà quando `loom-works·R88` sarà soddisfatto.
 
 ## Ciò che aspetta l'umano
@@ -410,6 +412,12 @@ Il file contiene testo libero, per esempio le linee guida, e una sola tabella co
 - la cella va compilata, e il file contiene ancora dopo 30 secondi una modifica non committata di un'altra session
 
 La Request resta `open`. Dopo la correzione del file va accodata di nuovo per nome o con `--every-open`, perché `--every-project` la esclude finché le sue parole non cambiano.
+
+**Il testo del file appartiene all'umano**, che ne chiede la creazione e ne approva ogni modifica. La skill `write-object` ne mostra il formato, insieme a quello di uno standard. In una chat di architettura l'agente:
+
+- **propone una modifica** quando sposta una Request che il triage ha assegnato alla Vision sbagliata, se un testo diverso avrebbe evitato l'errore, e quando sviluppa una Vision che la tabella non elenca. Scrive la modifica e il suo ADR soltanto dopo il sì
+- **aggiorna senza chiedere la sola cella Vision**, quando fonde, divide o elimina una Vision, nello stesso commit
+- **non propone di creare il file** in un progetto che non lo ha
 
 ### La risposta a uno scarto
 
