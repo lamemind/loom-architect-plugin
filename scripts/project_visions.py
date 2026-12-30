@@ -4,6 +4,7 @@ The format is the one of formats/architecture-vision.md. The link in the row of 
 the Vision lists its Requests for whoever designs it.
 """
 
+import posixpath
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -13,7 +14,7 @@ from change_request import read_fields, section_text, split_front_matter, write_
 from project_files import first_heading, section_lines
 from repository_file import InvalidRequest, RepositoryFile
 from vision_points import POINT_COLUMNS, POINTS_TITLE, VISIONS_FOLDER
-from work_request import WORK_REQUESTS_PATH, section_bounds
+from work_request import ARCHITECTURE_FOLDER, WORK_REQUESTS_PATH, section_bounds
 
 VISION_FILE = re.compile(r"^(AV([1-9]\d*))-(.+)\.md$")
 HEADING_ID = re.compile(r"^AV\d+\s*[—–-]\s*")
@@ -61,7 +62,11 @@ class Vision:
     @property
     def link(self) -> str:
         """The link of the cell Esito of a Request, as a path from architecture/."""
-        return f"[{self.vision_id}]({Path(self.relative_path).relative_to(Path(WORK_REQUESTS_PATH).parent).as_posix()})"
+        return self.link_from(ARCHITECTURE_FOLDER.as_posix())
+
+    def link_from(self, folder_path: str) -> str:
+        """The link in a file of that folder of the project."""
+        return f"[{self.vision_id}]({posixpath.relpath(self.relative_path, folder_path)})"
 
 
 def one_line(field_text: str) -> str:
