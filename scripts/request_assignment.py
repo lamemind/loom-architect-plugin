@@ -3,6 +3,9 @@
 The conversation receives the words of the Request and the names and the purposes of the Visions, and nothing else: it
 has no tool to read a file, and neither the instructions of the project nor its history reach its context. It chooses in
 one turn, and nobody confirms: whoever designs the Vision can move the Request.
+
+In a project that declares its areas the conversation also receives their text, and chooses an area, whose Vision is
+found by the command. Of the Visions it receives only those that no area lists.
 """
 
 import json
@@ -16,19 +19,23 @@ from project_visions import (
     Vision, listed_requests, new_vision, new_vision_text, project_visions, with_request,
 )
 from repository_file import FileChange, InvalidRequest, RepositoryFile, RequestChanged
+from request_areas import NEW_VISION_CHOICE, ROUTING_PATH, DeclaredAreas, RequestArea, RoutingFile
 from work_request import WorkRequest
 
-CONTRACT_PATH = Path(__file__).resolve().parent.parent / "triage" / "assignment-contract.md"
-NEW_VISION_CHOICE = "new"
-NEW_VISION_FIELDS = ("new_name", "new_purpose", "new_slug")
+CONTRACTS_FOLDER = Path(__file__).resolve().parent.parent / "triage"
+CONTRACT_PATH = CONTRACTS_FOLDER / "assignment-contract.md"
+AREAS_CONTRACT_PATH = CONTRACTS_FOLDER / "declared-areas-contract.md"
+NAME_FIELD = "new_name"
+AREA_VISION_FIELDS = ("new_purpose", "new_slug")  # the Vision of an area takes its name from the area
 MAX_CORRECTIONS = 2
 MAX_REPEATED_CHOICES = 2
 NO_VISIONS_LINE = "Il progetto non ha ancora nessuna Vision."
+NO_UNLISTED_VISIONS_LINE = "Le aree elencano ogni Vision del progetto."
 NO_PURPOSE = "senza uno scopo dichiarato"
 
 
 class ProjectChanged(Exception):
-    """Another session changed the Visions, or the files to write, after the conversation had received the list."""
+    """Another session changed the Visions, the areas or the files to write, after the conversation had received them."""
 
 
 @dataclass(frozen=True)
@@ -40,68 +47,106 @@ class VisionChoice:
     request_summary: str
     reason: str
 
-    @property
-    def is_new(self) -> bool:
-        return self.vision == NEW_VISION_CHOICE
+
+@dataclass(frozen=True)
+class AssignmentOptions:
+    """The Visions and the areas of the project, as a conversation receives them."""
+    visions: list[Vision]
+    declared_areas: DeclaredAreas | None
 
     @property
-    def text_fields(self) -> tuple[str, ...]:
+    def offered_visions(self) -> list[Vision]:
+        """The other ones are already represented by their area, whose row says what it holds."""
+        return self.declared_areas.unlisted_visions(self.visions) if self.declared_areas else self.visions
+
+    @property
+    def choice_names(self) -> list[str]:
+        area_names = [area.name for area in self.declared_areas.areas] if self.declared_areas else []
+        return [*area_names, *(vision.vision_id for vision in self.offered_visions), NEW_VISION_CHOICE]
+
+    def chosen_area(self, choice: VisionChoice) -> RequestArea | None:
+        return self.declared_areas.area_named(choice.vision) if self.declared_areas else None
+
+    def chosen_vision(self, choice: VisionChoice) -> Vision | None:
+        """None when the choice creates its Vision."""
+        area = self.chosen_area(choice)
+        vision_id = area.vision_id if area else choice.vision
+        return next((vision for vision in self.visions if vision.vision_id == vision_id), None)
+
+    def text_fields(self, choice: VisionChoice) -> tuple[str, ...]:
         """The fields whose text reaches a file."""
-        return (*(NEW_VISION_FIELDS if self.is_new else ()), "request_summary")
+        name_fields = () if self.chosen_area(choice) else (NAME_FIELD,)
+        new_vision_fields = () if self.chosen_vision(choice) else (*name_fields, *AREA_VISION_FIELDS)
+        return (*new_vision_fields, "request_summary")
 
 
-def choice_schema(visions: list[Vision]) -> dict:
+def project_options(project_root: Path) -> AssignmentOptions:
+    visions = project_visions(project_root)
+    return AssignmentOptions(visions, RoutingFile(project_root).declared_areas(visions))
+
+
+def choice_schema(choice_names: list[str]) -> dict:
     field_names = list(VisionChoice.__dataclass_fields__)
     return {
         "type": "object", "additionalProperties": False, "required": field_names,
         "properties": {**{field_name: {"type": "string"} for field_name in field_names},
-                       "vision": {"enum": [*(vision.vision_id for vision in visions), NEW_VISION_CHOICE]}},
+                       "vision": {"enum": choice_names}},
     }
 
 
-def read_choice(output_fields: dict, visions: list[Vision]) -> VisionChoice:
+def read_choice(output_fields: dict, options: AssignmentOptions) -> VisionChoice:
     try:
         choice = VisionChoice(**output_fields)
         choice = replace(choice, new_slug=slug_text(choice.new_slug))
     except (TypeError, AttributeError) as error:
         raise ConversationError(f"the output is not a choice: {error!r}") from None
-    if choice.vision not in (NEW_VISION_CHOICE, *(vision.vision_id for vision in visions)):
-        raise ConversationError(f"«{choice.vision}» is not a Vision of the project")
-    empty_fields = [field_name for field_name in choice.text_fields if not getattr(choice, field_name).strip()]
+    if choice.vision not in options.choice_names:
+        expected_choice = "an area or a Vision without one" if options.declared_areas else "a Vision of the project"
+        raise ConversationError(f"«{choice.vision}» is not {expected_choice}")
+    empty_fields = [field_name for field_name in options.text_fields(choice) if not getattr(choice, field_name).strip()]
     if empty_fields:
         raise ConversationError(f"the choice {choice.vision} has no {', '.join(empty_fields)}")
     return choice
 
 
-def first_message(request_words: str, visions: list[Vision]) -> str:
-    vision_lines = "\n".join(
-        f"- `{vision.vision_id}` — {vision.name}: {vision.purpose or NO_PURPOSE}" for vision in visions)
-    return (f"{CONTRACT_PATH.read_text(encoding='utf-8').strip()}\n\n---\n\n"
-            f"# Le Vision del progetto\n\n{vision_lines or NO_VISIONS_LINE}\n\n"
-            f"# La Request\n\n<request>\n{request_words}\n</request>\n")
+def vision_lines(visions: list[Vision]) -> str:
+    return "\n".join(f"- `{vision.vision_id}` — {vision.name}: {vision.purpose or NO_PURPOSE}" for vision in visions)
+
+
+def first_message(request_words: str, options: AssignmentOptions) -> str:
+    contract_text = CONTRACT_PATH.read_text(encoding="utf-8").strip()
+    request_part = f"# La Request\n\n<request>\n{request_words}\n</request>\n"
+    if not options.declared_areas:
+        return (f"{contract_text}\n\n---\n\n"
+                f"# Le Vision del progetto\n\n{vision_lines(options.visions) or NO_VISIONS_LINE}\n\n{request_part}")
+    return (f"{contract_text}\n\n---\n\n{AREAS_CONTRACT_PATH.read_text(encoding='utf-8').strip()}\n\n---\n\n"
+            f"<request-routing>\n{options.declared_areas.routing_text}\n</request-routing>\n\n"
+            "# Le Vision che nessuna area elenca\n\n"
+            f"{vision_lines(options.offered_visions) or NO_UNLISTED_VISIONS_LINE}\n\n{request_part}")
 
 
 class AssignmentConversation(Conversation):
     turn_environment = NO_GIT_STATUS
 
-    def __init__(self, project_root: Path, title: str, setting: ModelSetting, visions: list[Vision]):
+    def __init__(self, project_root: Path, title: str, setting: ModelSetting, options: AssignmentOptions):
         super().__init__(project_root, title, setting, [
             "--safe-mode", "--strict-mcp-config", "--tools", "", "--permission-mode", "dontAsk", "--permission-prompts", "none"])
-        self.visions = visions
+        self.options = options
 
     def choose(self, request_words: str) -> VisionChoice:
-        output_fields = self.request_object(first_message(request_words, self.visions), choice_schema(self.visions))
-        return read_choice(output_fields, self.visions)
+        output_fields = self.request_object(
+            first_message(request_words, self.options), choice_schema(self.options.choice_names))
+        return read_choice(output_fields, self.options)
 
     def correct_texts(self, refused_choice: VisionChoice, refusal_text: str) -> VisionChoice:
         """The same choice with the texts written again."""
         output_fields = self.request_object(
             "Il repo ha rifiutato il commit con i tuoi testi. Il messaggio del controllo è questo:\n\n"
             f"```text\n{refusal_text}\n```\n\nCorreggi la forma dei testi che il controllo respinge e restituisci di nuovo "
-            "l'intero oggetto. La Vision scelta non cambia.", choice_schema(self.visions))
-        corrected_choice = read_choice({**output_fields, "vision": refused_choice.vision}, self.visions)
+            "l'intero oggetto. La Vision scelta non cambia.", choice_schema(self.options.choice_names))
+        corrected_choice = read_choice({**output_fields, "vision": refused_choice.vision}, self.options)
         return replace(refused_choice, **{field_name: getattr(corrected_choice, field_name)
-                                          for field_name in refused_choice.text_fields})
+                                          for field_name in self.options.text_fields(refused_choice)})
 
 
 class RequestAssignment:
@@ -123,44 +168,48 @@ class RequestAssignment:
             try:
                 return self.assign_once()
             except ProjectChanged:
-                print(f"the Visions changed meanwhile, {remaining_choices} choices left")
-        raise ConversationError("the Visions changed during every choice")
+                print(f"the Visions or the areas changed meanwhile, {remaining_choices} choices left")
+        raise ConversationError("the Visions changed during every choice, or the areas of the project did")
 
     def assign_once(self) -> bool:
         project_root = self.work_request.project_root
-        visions = project_visions(project_root)
+        options = project_options(project_root)
+        if unused_reason := RoutingFile(project_root).unused_reason:
+            print(f"{ROUTING_PATH} is not used: {unused_reason}")
         conversation = AssignmentConversation(
-            project_root, f"triage · {self.work_request.request_slug}", self.setting, visions)
+            project_root, f"triage · {self.work_request.request_slug}", self.setting, options)
         self.conversations.append(conversation)
         print(f"conversation {conversation.session_id}  {self.setting.model} {self.setting.effort}")
         choice = conversation.choose(self.work_request.request_words)
         for remaining_corrections in range(MAX_CORRECTIONS, -1, -1):
             print(json.dumps(asdict(choice), indent=1, ensure_ascii=False))
-            refusal_text = self.write_choice(choice, visions, conversation.session_id)
+            refusal_text = self.write_choice(choice, options, conversation.session_id)
             if not refusal_text:
                 return True
             print(f"commit refused, {remaining_corrections} corrections left:\n{refusal_text}")
             if remaining_corrections:
                 choice = conversation.correct_texts(choice, refusal_text)
-        if choice.is_new:
+        chosen_vision = options.chosen_vision(choice)
+        if not chosen_vision:
             return False
         # The row is the source of the assignment, and holds no text of the conversation.
-        print(f"{choice.vision} does not list the Request: its text was refused")
-        return not self.commit_row(self.chosen_vision(choice, visions))
+        print(f"{chosen_vision.vision_id} does not list the Request: its text was refused")
+        return not self.commit_row(chosen_vision)
 
-    @staticmethod
-    def chosen_vision(choice: VisionChoice, visions: list[Vision]) -> Vision:
-        return next(vision for vision in visions if vision.vision_id == choice.vision)
-
-    def write_choice(self, choice: VisionChoice, visions: list[Vision], session_id: str) -> str:
+    def write_choice(self, choice: VisionChoice, options: AssignmentOptions, session_id: str) -> str:
         """Returns what a hook said when it refused the commit, else ''."""
         project_root, request_id = self.work_request.project_root, self.work_request.request_id
-        vision_changes = [] if choice.is_new else self.vision_changes(self.chosen_vision(choice, visions), choice)
+        chosen_area, chosen_vision = options.chosen_area(choice), options.chosen_vision(choice)
+        vision_changes = self.vision_changes(chosen_vision, choice) if chosen_vision else []
         self.work_request.refresh()
-        if project_visions(project_root) != visions:
+        if project_options(project_root) != options:
             raise ProjectChanged
-        if not choice.is_new:
-            return self.commit_row(self.chosen_vision(choice, visions), *vision_changes)
+        if chosen_vision:
+            if chosen_area:
+                print(f"area «{chosen_area.name}»: {chosen_vision.vision_id}")
+            return self.commit_row(chosen_vision, *vision_changes)
+        if chosen_area:
+            raise InvalidRequest(f"the area «{chosen_area.name}» has no Vision yet")
         vision = new_vision(project_root, choice.new_name, choice.new_purpose, choice.new_slug)
         vision_text = new_vision_text(vision, request_id, choice.request_summary, session_id)
         return self.commit_row(vision, FileChange(RepositoryFile(project_root, vision.relative_path), vision_text))
