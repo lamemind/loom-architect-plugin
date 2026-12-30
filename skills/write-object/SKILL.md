@@ -41,6 +41,16 @@ Quando un tipo non è abilitato il secondo comando indica che cosa usare al suo 
 
 **Lo status `approved` e il field `approved`, che ne contiene la data, cambiano solo quando l'umano approva il testo.** Un oggetto `draft` aspetta quell'approvazione. Chi modifica una riga di un oggetto già approvato lascia entrambi com'erano, anche quando l'umano ha chiesto la modifica.
 
+**Un solo sì dell'umano approva una parte di una Vision**, cioè insieme la Vision, i documenti della parte e il record della roadmap. Nessuno di questi oggetti riceve un'approvazione separata:
+
+- **la Vision** viene approvata con la sua prima parte. Il Definition Document e gli altri oggetti della parte restano `draft` fino allo stesso sì
+- **un requirement nuovo o modificato in un file già `approved`** viene elencato fino al sì nella sezione «I requirement in draft» del file, che il formato dei requirement descrive
+- **un altro oggetto già `approved` che la parte modifica**, come un processo, resta `approved`
+- **un ADR** nasce `accepted`, perché registra una scelta già presa. Se la parte viene abbandonata un altro ADR lo sostituisce
+- **il record** viene scritto nella roadmap soltanto dopo il sì
+
+La skill `/loom-architect:architecture` descrive il percorso fino al sì.
+
 ## Il numero
 
 Il numero di un ADR, di una open question, di una Vision, di una Request o di un requirement nuovo è il più alto già usato più uno.
@@ -55,6 +65,13 @@ grep -rhoE '^\| R[0-9]+|^Ritirati:.*' architecture/requirements | grep -oE 'R[0-
 # awk seleziona le tabelle dei requirement, perché anche una tabella di verifica può cominciare con un id
 awk 'FNR == 1 || /^#/ { table = 0 } /^\| *Id *\| *Requirement *\|/ { table = 1 } table' architecture/requirements/*.md \
   | grep -oE '^\| R[0-9]+ ' | sort | uniq -d
+```
+
+**Il numero di un record della roadmap è il più alto mai usato più uno.** Il record di un lavoro finito viene rimosso, quindi il numero si cerca anche nella storia del file:
+
+```bash
+{ cat architecture/roadmap.md; git log -p --format= -- architecture/roadmap.md; } \
+  | grep -oE '^[ +-]?\| [0-9]+(,| \|)' | grep -oE '[0-9]+' | sort -n | tail -1
 ```
 
 ## L'ADR di una modifica

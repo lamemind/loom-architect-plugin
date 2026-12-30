@@ -143,5 +143,5 @@ for i in $(seq 12); do loom-deck-headless status <sessionId> --wait 300 --root <
   "${CLAUDE_PLUGIN_ROOT}/scripts/triage.py" answer --project <id> --projects ~/.claude/*/loom-projects.json \
     --shuttle-home ~/.claude/*/shuttle --decision approve|reject RQ<n>
   ```
-- **un lavoro da mettere in roadmap**: mostra prima i fattori contro, cioè i work package già aperti, quelli sulla stessa area e le domande senza risposta
+- **un lavoro da mettere in roadmap** viene proposto con il verbo Progetta, per una chat di architettura. L'umano approva il record insieme a una parte di una Vision, dopo aver letto i fattori contro. Non scrivere il record da questa chat
 - **alla fine di un turno** scrivi all'umano una riga con l'esito. Riporta una domanda solo se richiede lui, con la tua raccomandazione, e indica la chat da riprendere se serve ragionare

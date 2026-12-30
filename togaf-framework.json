@@ -193,7 +193,7 @@
       "objectPath": "architecture-visions/",
       "formatPath": "formats/architecture-vision.md",
       "indexSummary": "aree del prodotto: scopo, target e punti aperti",
-      "useWhen": "una Request riguarda un'area del prodotto che nessuna Vision descrive, oppure l'umano deve approvare il risultato atteso di un cambiamento prima che venga progettato",
+      "useWhen": "una Request, oppure un lavoro destinato alla roadmap, riguarda un'area del prodotto che nessuna Vision descrive",
       "avoidWhen": "una Vision riguarda già la stessa area, e allora riceve la Request. Una decision presa da sola è un ADR. L'identità del progetto si trova in `business-principles-goals-drivers.md`",
       "endsWhen": "non finisce: a lavoro concluso riporta i link agli oggetti aggiornati"
     },
@@ -206,7 +206,7 @@
       "typeDefinition": "l'accordo su scope, approccio e piano di un lavoro di architettura",
       "togafSource": "C220-Part4e §4.2.20",
       "isEnabled": false,
-      "insteadUse": "il record della roadmap, con il budget, il margine e la conferma dell'umano"
+      "insteadUse": "il record della roadmap, con il budget e il margine, che l'umano approva insieme al disegno"
     },
     {
       "typeId": "capability-assessment",
@@ -295,9 +295,9 @@
       "isEnabled": true,
       "objectPath": "architecture-definition-documents/",
       "formatPath": "formats/architecture-definition-document.md",
-      "indexSummary": "baseline, target e distanza, per una Vision approvata",
-      "useWhen": "l'umano ha approvato una Vision, e il cambiamento riguarda più oggetti",
-      "avoidWhen": "cambia un solo processo, una sola capability o un solo requirement, e allora il cambiamento si descrive in quell'oggetto",
+      "indexSummary": "baseline, target e distanza, per una Vision in lavorazione",
+      "useWhen": "una Vision ha una parte in lavorazione, di cui il documento nomina ogni requirement",
+      "avoidWhen": "il cambiamento non fa parte di una Vision e riguarda un solo processo, una sola capability o un solo requirement, e allora si descrive in quell'oggetto",
       "endsWhen": "a lavoro concluso la target viene trasferita in `landscape/`, `capabilities/` e `requirements/`, e il file viene eliminato"
     },
     {
@@ -362,7 +362,7 @@
       "objectPath": "roadmap.md",
       "formatPath": "formats/architecture-roadmap.md",
       "indexSummary": "work package scelti dall'umano, nel progetto degli oggetti comuni e in ogni progetto fuori dalla famiglia loom",
-      "useWhen": "l'umano ha confermato un work package dopo aver visto i fattori contro, oppure un work package aspetta una condizione",
+      "useWhen": "l'umano ha detto sì a una parte di una Vision, che comprende il record del lavoro, oppure un work package aspetta una condizione",
       "avoidWhen": "il lavoro è una task singola che l'umano non ha collocato, e allora resta nella lista delle task. Un'idea non ancora valutata è una Request",
       "endsWhen": "la riga di un work package viene rimossa quando l'umano usa il risultato per un lavoro vero"
     },
@@ -591,11 +591,11 @@
     {"fromId": "stakeholder-map", "toId": "architecture-vision", "whatHappens": "i concern degli stakeholder orientano la Vision", "ruleSource": "C220-Part1e §3.3.2, §3.3.8"},
     {"fromId": "architecture-vision", "toId": "architecture-requirements-repository", "whatHappens": "la Vision contiene i primi requirement ad alto livello", "ruleSource": "C220-Part1e §13.5.2"},
     {"fromId": "architecture-vision", "toId": "business-capability", "whatHappens": "la Vision indica le capability mancanti", "ruleSource": "C220-Part1e §3.3.4, §9.3.9"},
-    {"fromId": "architecture-vision", "toId": "architecture-definition-document", "whatHappens": "il documento sviluppa il quadro che la Vision riassume, e comincia dopo che l'umano l'ha approvata", "ruleSource": "C220-Part1e §3.4; C220-Part4e §4.2.8; regola di questo framework"},
+    {"fromId": "architecture-vision", "toId": "architecture-definition-document", "whatHappens": "il documento sviluppa il quadro che la Vision riassume, e comincia quando la Vision ha una parte in lavorazione", "ruleSource": "C220-Part1e §3.4; C220-Part4e §4.2.8; regola di questo framework"},
     {"fromId": "architecture-vision", "toId": "architecture-view", "whatHappens": "ogni parte della Vision ha i propri dati e, quando ha schermate, stati o condizioni, una pagina che l'umano commenta e approva", "ruleSource": "C220-Part1e §3.4; regola di questo framework"},
     {"fromId": "architecture-vision", "toId": "open-question", "whatHappens": "una scelta che aspetta l'umano diventa una open question, che la Vision cita", "ruleSource": "regola di questo framework"},
     {"fromId": "architecture-vision", "toId": "architecture-decision", "whatHappens": "la decision risponde a un punto della Vision", "ruleSource": "regola di questo framework"},
-    {"fromId": "architecture-vision", "toId": "architecture-roadmap", "whatHappens": "il lavoro che la Vision richiede diventa un record, che l'umano conferma", "ruleSource": "regola di questo framework"},
+    {"fromId": "architecture-vision", "toId": "architecture-roadmap", "whatHappens": "il sì dell'umano a una parte della Vision approva anche il record del lavoro", "ruleSource": "regola di questo framework"},
     {"fromId": "capability-assessment", "toId": "architecture-definition-document", "whatHappens": "i limiti dell'organizzazione orientano la target", "ruleSource": "C220-Part1e §3.3.4"},
     {"fromId": "stakeholder-map", "toId": "architecture-viewpoint", "whatHappens": "ogni concern richiede una view", "ruleSource": "C220-Part1e §3.3.2; C220-Part4e §3.2.2"},
     {"fromId": "architecture-viewpoint", "toId": "architecture-definition-document", "whatHappens": "il documento contiene le view dei viewpoint scelti", "ruleSource": "C220-Part1e §4.4"},
@@ -609,7 +609,7 @@
     {"fromId": "architecture-definition-document", "toId": "architecture-requirements-repository", "whatHappens": "a lavoro concluso la target viene trasferita nei requirement", "ruleSource": "regola di questo framework"},
     {"fromId": "architecture-definition-document", "toId": "open-question", "whatHappens": "un punto non deciso diventa una open question, che il documento cita", "ruleSource": "regola di questo framework"},
     {"fromId": "gap-analysis", "toId": "architecture-requirements-repository", "whatHappens": "una parte esclusa per errore dalla target diventa un requirement", "ruleSource": "C220-Part1e §13.3"},
-    {"fromId": "gap-analysis", "toId": "architecture-roadmap", "whatHappens": "le distanze vengono raggruppate in work package, e l'umano conferma ogni riga", "ruleSource": "C220-Part1e §9.3.3, §9.3.9; regola di questo framework"},
+    {"fromId": "gap-analysis", "toId": "architecture-roadmap", "whatHappens": "le distanze di una parte vengono raggruppate in un work package, il cui record viene approvato insieme al disegno", "ruleSource": "C220-Part1e §9.3.3, §9.3.9; regola di questo framework"},
     {"fromId": "architecture-principle", "toId": "architecture-requirements-repository", "whatHappens": "un principle genera requirement", "ruleSource": "C220-Part2e §2.5"},
     {"fromId": "architecture-principle", "toId": "architecture-decision", "whatHappens": "un principle vincola la scelta, o ne esclude un'alternativa", "ruleSource": "regola di questo framework"},
     {"fromId": "architecture-principle", "toId": "change-request", "whatHappens": "un oggetto o una feature contraddice la regola", "ruleSource": "regola di questo framework"},
@@ -655,7 +655,7 @@
     {"fromId": "architecture-decision", "toId": "architecture-artifact", "whatHappens": "la decision cambia un processo", "ruleSource": "regola di questo framework"},
     {"fromId": "architecture-decision", "toId": "business-capability", "whatHappens": "la decision cambia un'abilità, il suo target o i suoi increment", "ruleSource": "regola di questo framework"},
     {"fromId": "architecture-decision", "toId": "architecture-viewpoint", "whatHappens": "la decision cambia ciò che una view mostra", "ruleSource": "regola di questo framework"},
-    {"fromId": "architecture-decision", "toId": "architecture-roadmap", "whatHappens": "la decision richiede un lavoro, che l'umano conferma", "ruleSource": "regola di questo framework"},
+    {"fromId": "architecture-decision", "toId": "architecture-roadmap", "whatHappens": "la decision richiede un lavoro, che diventa una parte di una Vision con il proprio record", "ruleSource": "regola di questo framework"},
     {"fromId": "architecture-decision", "toId": "capability-assessment", "whatHappens": "la decision cambia una riga dell'assessment", "ruleSource": "regola di questo framework"},
     {"fromId": "architecture-decision", "toId": "stakeholder-map", "whatHappens": "la decision cambia una riga della mappa", "ruleSource": "regola di questo framework"},
     {"fromId": "architecture-decision", "toId": "business-principles-goals-drivers", "whatHappens": "la decision cambia una riga dell'identità", "ruleSource": "regola di questo framework"}

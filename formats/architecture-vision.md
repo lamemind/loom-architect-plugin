@@ -36,7 +36,7 @@ togaf: C220-Part4e §4.2.8 Architecture Vision
 - **il Valore** dichiara che cosa cambia, e per quale stakeholder
 - **i punti** sono le domande a cui il disegno deve rispondere, una per riga
 - **che cosa resta da decidere** cita le open question, cioè le scelte che aspettano l'umano. Una scelta dell'umano diventa una open question, e non resta soltanto nella Vision
-- **l'umano approva la Vision prima che cominci il Definition Document**
+- **l'umano approva la Vision insieme alla sua prima parte**, con un solo sì che vale anche per i documenti e per il record della roadmap. Fino ad allora la Vision resta `draft`. Con le parti successive una Vision `approved` resta tale
 - **a lavoro concluso la Vision resta**, e riceve la sezione `## Gli oggetti aggiornati`, con i link agli oggetti in cui la target è stata trasferita
 
 **La Vision creata dal triage è una `draft`** con il nome dell'area, lo Scopo, le Request e la tabella dei punti vuota. Chi progetta aggiunge le altre sezioni.
