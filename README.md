@@ -27,9 +27,11 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **lo script `scripts/triage.py`**, che accoda il triage delle change request indicate o di tutte quelle aperte di un progetto, avvia una conversazione per ciascuna e ne scrive la proposta nella change request, poi fa eseguire alla conversazione le soluzioni che la delega comprende, le inoltra la risposta dell'umano oppure chiude la change request senza la conversazione. Lo script assegna inoltre ogni Request a una Vision (§Il triage delle Request)
 - **lo script `scripts/awaiting-human.py`**, che stampa in JSON, già ordinato, ciò che aspetta l'umano in tutti i progetti del registro
 - **lo script `scripts/open-points.py`**, che stampa in JSON i punti aperti delle Vision di un progetto, oppure quelli da cui dipende una Request
+- **lo script `scripts/check-part.py`**, che esegue i quattro test di una parte di una Vision prima dell'approvazione dell'umano (§I test di una parte)
+- **lo script `scripts/walk-page.mjs`**, che percorre la pagina di una parte in un browser senza finestra (§Il percorso di una pagina)
 - **i testi della preparazione**, in `preparation/`: il contratto della conversazione che divide in task un work package confermato, le istruzioni della conversazione che giudica le domande, e la nota che riceve ogni preflight
 - **lo script `scripts/prepare.py`**, che accoda ed esegue la preparazione di un work package
-- **i testi del giudizio di una Request**, in `judgment/`: il contratto del vision architect e quello del lettore cieco
+- **i testi del giudizio di una Request**, in `judgment/`: il contratto del vision architect e quello del lettore cieco, che legge anche una parte di una Vision
 - **lo script `scripts/judge-request.py`**, che accoda ed esegue il giudizio di una Request
 - **il contratto del lavoro su una Request piccola**, `delivery/delivery-contract.md`, che riceve la conversazione che ne realizza il requirement
 - **lo script `scripts/deliver-request.py`**, che accoda ed esegue quel lavoro fino alla versione pubblicata, e registra la respinta dell'umano
@@ -45,7 +47,7 @@ loom-architect-plugin/scripts/framework.py format <type>
 loom-architect-plugin/scripts/framework.py index
 ```
 
-**`togaf-framework.json` è l'unico elenco dei tipi**, e la skill lo legge attraverso lo script. Un tipo nuovo richiede una riga nel framework, un file in `formats/` e la pubblicazione di una versione. Un passaggio fra due oggetti viene stampato solo quando entrambi i tipi sono abilitati, e un tipo non abilitato indica che cosa usare al suo posto.
+**`togaf-framework.json` è l'unico elenco dei tipi**, e la skill lo legge attraverso lo script. Un tipo nuovo richiede una riga nel framework, un file in `formats/` e la pubblicazione di una versione. Un tipo fatto di file di dati, senza front matter, lo dichiara nella riga con `"hasFrontMatter": false`. Un passaggio fra due oggetti viene stampato solo quando entrambi i tipi sono abilitati, e un tipo non abilitato indica che cosa usare al suo posto.
 
 Exit code: **0** testo stampato · **1** tipo sconosciuto o non abilitato · **2** argomenti non validi.
 
@@ -126,6 +128,53 @@ loom-architect-plugin/scripts/open-points.py --project <id> [--request RQ<n>] [-
 L'output ha la forma `{"points": [...], "unreadable": [...]}`. Ogni punto riporta il progetto e il file della Vision, il suo id, e le celle «Punto», «Oggetto» e «Serve a», nei field `question`, `changed_object` e `needed_by`. Quando `unreadable` non è vuoto l'elenco può essere incompleto, e un elenco senza punti non significa che nessun punto sia aperto.
 
 Exit code: **0** elenco stampato, anche incompleto · **1** registro illeggibile · **2** argomenti non validi, oppure un progetto o una Request che non esiste.
+
+## I test di una parte
+
+**Una parte è ciò che l'umano approva con un solo sì**, cioè un gruppo di requirement di una Vision in cui ogni punto necessario ha una risposta. I suoi dati si trovano in `architecture/views/<slug>/` del progetto della Vision, accanto alla pagina che l'umano commenta: `part.json`, `rules.json` e `reader-results.json`, descritti nel formato del tipo `architecture-view`. Una Vision ha una sola parte alla volta.
+
+```bash
+loom-architect-plugin/scripts/check-part.py --project <id> --vision AV<n> [--read [--user-file <choices.json>]] \
+  [--json] [--projects <registry.json>]
+```
+
+Il comando esegue quattro test, e stampa di ognuno l'esito, i conteggi e i problemi trovati:
+
+| Test | È verde quando |
+| --- | --- |
+| copertura | ogni punto aperto che serve alla parte è escluso da un limite, ogni limite riguarda un punto aperto, i link delle risposte portano a file esistenti, e ogni requirement ha una Fonte e una verifica |
+| tabelle di verità | ogni combinazione dei fatti di `rules.json` ha un solo esito, ogni riga e ogni esito vengono usati, e nessun esito vietato compare. Senza il file il test è «non previsto», e conta come verde |
+| confronto | la pagina, i requirement e il Definition Document contengono le stesse parole, gli stessi esiti e gli stessi requirement |
+| lettore cieco | l'ultima lettura non ha punti `blocking`, e il testo della parte è ancora quello letto |
+
+**I primi tre test vengono ricalcolati a ogni esecuzione**, senza un modello, e senza `--read` il comando non modifica file. Il confronto cerca parole, quindi non riconosce due frasi che si contraddicono.
+
+**`--read` avvia il lettore cieco**, cioè una conversazione nuova con il contratto `judgment/blind-reader-contract.md`, che riceve il testo della parte come unica istruzione. Il comando termina quando la lettura è registrata, dopo alcuni minuti, e un agente lo lancia in background:
+
+- con un altro test rosso il comando rifiuta la lettura
+- con il lettore già verde sullo stesso testo non avvia una lettura nuova
+- con il lettore rosso avvia una lettura nuova soltanto se il testo o l'elenco `delegated` è cambiato, perché una seconda lettura dello stesso testo potrebbe diventare verde per caso
+- una lettura non riuscita non viene registrata
+
+Il comando non esegue git: l'agente committa `reader-results.json` subito dopo la lettura. Una modifica della pagina, dell'elenco `delegated` o delle celle Fonte, Task e Stato non annulla una lettura, e una modifica del testo la rende «da ripetere».
+
+`--json` stampa le stesse informazioni come oggetto, insieme al contenuto di `part.json`. `--help` ne descrive le chiavi.
+
+Exit code: **0** i quattro test sono verdi · **1** un test non è verde, oppure la lettura è stata rifiutata o non è riuscita · **2** argomenti non validi, oppure un file necessario è assente o malformato.
+
+## Il percorso di una pagina
+
+```bash
+loom-architect-plugin/scripts/walk-page.mjs --project <id> --vision AV<n> [--projects <registry.json>]
+```
+
+**Il comando percorre la pagina di una parte in un browser senza finestra, prima che l'umano la veda**, a 1280 e a 1920 pixel di larghezza. Apre ogni sezione, e segnala gli errori della console, le eccezioni, le richieste di rete, i blocchi più larghi del proprio posto e i testi di un disegno SVG che escono dal proprio riquadro. Salva un'immagine di ogni sezione in una cartella temporanea, che stampa.
+
+- **la pagina** è l'unico file `.html` nella cartella della parte, di cui il comando attiva ogni elemento con l'attributo `data-section`. In un'area live il comando apre invece ogni file HTML della versione `v<n>/` con il numero più alto, anche quando è ancora in preparazione
+- **i passi propri della pagina** si trovano in `walk-steps.mjs`, accanto a `part.json`, che esporta la funzione `walkSteps(page, report)`. Il file è facoltativo
+- **il browser** è il Chromium di Playwright. La prima esecuzione lo installa nella cartella dei dati del plugin, con una versione fissa, e richiede `npm`, la rete e circa 320 MB
+
+Exit code: **0** nessun problema · **1** almeno un problema, uno per riga · **2** argomenti non validi, oppure la pagina o il browser manca.
 
 ## La preparazione di un work package
 
