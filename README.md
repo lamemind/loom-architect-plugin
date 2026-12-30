@@ -66,7 +66,15 @@ loom-architect-plugin/scripts/framework.py index
 
 ## La chat di architettura
 
-**L'umano dichiara una chat di architettura con `/loom-architect:architecture [tema]`, all'inizio o a metà della chat.** Il comando funziona in ogni client di Claude Code, e solo l'umano può invocarlo. La dichiarazione vale come direttiva a scrivere in `architecture/` fino alla fine della chat, in questo progetto e negli altri progetti del registro che il tema tocca. La skill contiene le fasi, dallo stato attuale ai work package della roadmap, la domanda con cui l'umano sceglie se preparare subito un work package confermato, e il controllo prima di concludere.
+**L'umano dichiara una chat di architettura con `/loom-architect:architecture [tema]`, all'inizio o a metà della chat.** Il comando funziona in ogni client di Claude Code, e solo l'umano può invocarlo. La dichiarazione vale come direttiva a scrivere in `architecture/` fino alla fine della chat, in questo progetto e negli altri progetti del registro che il tema tocca.
+
+**L'agente porta una parte di una Vision a un solo sì dell'umano**, che approva insieme la Vision, i documenti e il record della roadmap. La skill contiene le fasi, dallo stato attuale fino ai passi che seguono il sì:
+
+- **una pagina** viene mostrata all'umano soltanto dopo il percorso automatico (§Il percorso di una pagina)
+- **la mossa dell'agente** dipende dall'esito dei quattro test (§I test di una parte), e la richiesta del sì arriva quando sono tutti verdi
+- **una decision isolata**, che non genera lavoro, richiede il solo ADR
+
+**Soluzione provvisoria**: dopo il sì l'agente scrive il prompt per un agente nuovo che prepara il lavoro, dal template `skills/architecture/preparation-prompt-template.md`. La preparazione automatica lo sostituirà quando `loom-works·R88` sarà soddisfatto.
 
 ## Ciò che aspetta l'umano
 
@@ -187,7 +195,7 @@ Exit code: **0** nessun problema · **1** almeno un problema, uno per riga · **
 
 La conferma di un record della roadmap vale come direttiva a compilare la sola cella Task dei suoi requirement.
 
-**L'umano avvia ogni preparazione.** Alla conferma di una riga la skill `architecture` verifica con `--dry-run` che il work package si possa preparare, chiede se prepararlo subito, e accoda il job soltanto dopo il sì. Una riga rimandata si prepara più tardi con lo stesso comando:
+**L'umano avvia ogni preparazione automatica**, oppure chiede a un agente di accodarla. La skill `architecture` non la propone, perché si ferma quasi sempre: dopo il sì a una parte scrive invece un prompt (§La chat di architettura). Con `--dry-run` il comando verifica che il work package si possa preparare, e non scrive il job:
 
 ```bash
 loom-architect-plugin/scripts/prepare.py enqueue --projects <registry.json> \
