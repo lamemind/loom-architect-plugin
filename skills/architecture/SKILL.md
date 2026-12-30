@@ -120,6 +120,14 @@ I primi tre test, cioè la copertura, le tabelle di verità e il confronto, sono
 
 In un'area live mostra questi dati in chat, finché l'area non ha una sezione «Approvazione».
 
+**Prima della domanda assegna ogni lacuna che hai trovato nella parte e che nessun test segnala.** La richiesta del sì non contiene il consiglio di cambiare la parte, né una domanda su una lacuna. Vale la prima riga vera:
+
+- **la scelta spetta all'umano**, perché è irreversibile, perché i business principle gliela riservano, oppure perché cambia ciò che vede e usa e le sue parole non la contengono: aggiungi il punto alla tabella della Vision, scrivi la sua open question, e non chiedere il sì. La mossa torna «aspetta le risposte»
+- **la strada sbagliata obbligherebbe a rifare una parte del lavoro**: decidi tu, correggi i documenti, riporta la scelta in `decidedAlone`, e ripeti i test, compreso il lettore
+- **ogni altra lacuna**: aggiungila a `delegated`, committa `part.json` e chiedi il sì. La lettura resta valida
+
+La regola riguarda le lacune già trovate, e non richiede di cercarne altre.
+
 Poi poni una domanda sola: «Approvi la parte? Il sì vale per la Vision, i documenti e il record della roadmap». Un commento al posto del sì riporta il lavoro alla discussione. Se l'umano chiede una modifica insieme al sì, applica la modifica prima dei passi che seguono.
 
 ## Dopo il sì

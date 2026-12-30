@@ -71,7 +71,7 @@ loom-architect-plugin/scripts/framework.py index
 **L'agente porta una parte di una Vision a un solo sì dell'umano**, che approva insieme la Vision, i documenti e il record della roadmap. La skill contiene le fasi, dallo stato attuale fino ai passi che seguono il sì:
 
 - **una pagina** viene mostrata all'umano soltanto dopo il percorso automatico (§Il percorso di una pagina)
-- **la mossa dell'agente** dipende dall'esito dei quattro test (§I test di una parte), e la richiesta del sì arriva quando sono tutti verdi
+- **la mossa dell'agente** dipende dall'esito dei quattro test (§I test di una parte), e la richiesta del sì arriva quando sono tutti verdi. Prima di chiederlo l'agente assegna ogni lacuna che ha trovato: un quesito, una correzione oppure un punto delegato
 - **una decision isolata**, che non genera lavoro, richiede il solo ADR
 
 **Soluzione provvisoria**: dopo il sì l'agente scrive il prompt per un agente nuovo che prepara il lavoro, dal template `skills/architecture/preparation-prompt-template.md`. La preparazione automatica lo sostituirà quando `loom-works·R88` sarà soddisfatto.
