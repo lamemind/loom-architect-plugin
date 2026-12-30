@@ -23,7 +23,7 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **la skill `state-analysis`**, che l'umano invoca in ogni momento dal progetto con gli oggetti comuni: legge l'elenco di ciò che aspetta l'umano (§Ciò che aspetta l'umano), le task, le roadmap, le change request non ancora esaminate, le Vision con Request in attesa, e ciò che è previsto in `architecture/` e non ha ancora una task, tranne i requirement in draft, per i progetti del registro, e propone al massimo sette cose da fare. Il suo output è un testo, e l'ordine dell'elenco non cambia. Conserva l'ultimo elenco letto, il journal e la soglia di attenzione in `.state-analysis/`, fuori da git
 - **l'hook `hooks/inject-index.sh`**, che inietta l'indice di `architecture/` all'avvio di ogni session
 - **il contratto del triage**, `triage/triage-contract.md`, che la conversazione di triage riceve nel primo messaggio: come esamina una change request, gli esiti ammessi, le azioni riservate all'umano, il tema e il momento, i due output della proposta, e come esegue la risposta dell'umano oppure la proposta che la delega comprende
-- **il contratto dell'assegnazione**, `triage/assignment-contract.md`, che riceve la conversazione che assegna una Request a una Vision: che cos'è un'area, quando scegliere una Vision esistente e quando crearne una
+- **il contratto dell'assegnazione**, `triage/assignment-contract.md`, che riceve la conversazione che assegna una Request a una Vision: che cos'è un'area, quando scegliere una Vision esistente e quando crearne una. In un progetto che dichiara le proprie aree la conversazione riceve anche `triage/declared-areas-contract.md`
 - **lo script `scripts/triage.py`**, che accoda il triage delle change request indicate o di tutte quelle aperte di un progetto, avvia una conversazione per ciascuna e ne scrive la proposta nella change request, poi fa eseguire alla conversazione le soluzioni che la delega comprende, le inoltra la risposta dell'umano oppure chiude la change request senza la conversazione. Lo script assegna inoltre ogni Request a una Vision (§Il triage delle Request)
 - **lo script `scripts/awaiting-human.py`**, che stampa in JSON, già ordinato, ciò che aspetta l'umano in tutti i progetti del registro
 - **lo script `scripts/open-points.py`**, che stampa in JSON i punti aperti delle Vision di un progetto, oppure quelli da cui dipende una Request
@@ -358,7 +358,7 @@ loom-architect-plugin/scripts/triage.py enqueue <le opzioni di enqueue> --earlie
 
 ### L'assegnazione
 
-**La conversazione riceve soltanto le parole della Request, e il nome e lo scopo di ogni Vision del progetto.** Non ha strumenti, e nel suo contesto non arrivano né il `CLAUDE.md` del progetto né la sua storia. Sceglie una Vision, oppure ne propone una nuova quando nessuna riguarda la stessa area. Il modello e l'effort sono quelli dell'attività `triage`.
+**La conversazione riceve soltanto le parole della Request, e il nome e lo scopo di ogni Vision del progetto.** Non ha strumenti, e nel suo contesto non arrivano né il `CLAUDE.md` del progetto né la sua storia. Sceglie una Vision, oppure ne propone una nuova quando nessuna riguarda la stessa area. Il modello e l'effort sono quelli dell'attività `triage`. Quando il progetto dichiara le proprie aree, la conversazione ne riceve anche il testo (§Le aree dichiarate da un progetto).
 
 **Il comando scrive la scelta in un solo commit**, che contiene i soli file modificati:
 
@@ -380,9 +380,36 @@ L'ultima riga dell'output del job riporta l'esito:
 - la Vision contiene ancora dopo 30 secondi una modifica non committata di un'altra session, oppure non rispetta il formato
 - un hook rifiuta per tre volte la frase sulla Request
 
-**Quando le Vision del progetto cambiano durante la conversazione**, il comando ripete la scelta con l'elenco nuovo, al massimo due volte. Dopo la terza scelta superata il job termina con exit code 1, e la Request conserva il proprio stato. Lo stesso accade quando il file delle Request contiene ancora dopo 30 secondi una riga non committata.
+**Quando le Vision o le aree del progetto cambiano durante la conversazione**, il comando ripete la scelta con i dati nuovi, al massimo due volte. Dopo la terza scelta superata il job termina con exit code 1, e la Request conserva il proprio stato. Lo stesso accade quando il file delle Request contiene ancora dopo 30 secondi una riga non committata.
 
 **`--earlier-proposals` assegna le Request rimaste `proposed` con una proposta scritta prima delle Vision**, tranne quelle con l'esito `discard`. Nessun altro comando le assegna. L'opzione comprende anche una Request il cui ultimo triage è terminato senza una Vision, e la sezione della proposta resta nel file come materiale per chi progetta. Non si usa insieme a `--every-open` o a `--work-requests`.
+
+### Le aree dichiarate da un progetto
+
+**Un progetto può dichiarare a quali aree appartengono le sue Request**, nel file `architecture/standards-library/request-routing.md`. I gruppi di Request non dipendono allora dal loro ordine di arrivo. Il file vale soltanto con lo status `approved`: con un altro status l'assegnazione procede come senza il file, e l'output del job riporta lo status trovato.
+
+Il file contiene testo libero, per esempio le linee guida, e una sola tabella con queste colonne:
+
+```markdown
+| Area | Comprende | Non comprende | Vision |
+| --- | --- | --- | --- |
+| Ricerca | i filtri, l'ordine dei risultati, i suggerimenti | la scheda di un prodotto | [AV2](../architecture-visions/AV2-product-search.md) |
+| Carrello | i prodotti scelti, le quantità, il totale | il pagamento | |
+```
+
+**La conversazione riceve l'intero testo senza il front matter**, che prevale sulle regole generali, insieme alle sole Vision che nessuna area elenca. Sceglie un'area. Soltanto quando nessuna area comprende la Request sceglie una di quelle Vision oppure ne propone una nuova, e in quel caso il file non cambia.
+
+**Il comando ricava la Vision di un'area dall'id nella cella Vision**, e mai dal nome. Quando la cella è vuota crea la Vision, con il nome dell'area come titolo, e ne scrive il link nella cella nello stesso commit. Non modifica nessun'altra parte del file. Se un hook rifiuta il commit anche dopo due correzioni del testo, i file restano quelli di prima e l'esito è `refused`.
+
+**Il job termina con exit code 1, senza scrivere niente, quando il file non può essere applicato.** Il controllo riguarda tutte le righe e precede la conversazione, tranne l'ultimo caso. L'output nomina il motivo:
+
+- la tabella manca, compare più di una volta o non ha righe, oppure una riga non ha quattro celle. Una `|` dentro una cella va scritta `\|`
+- un'area non ha un nome, si chiama `new` o ha per nome l'id di una Vision, come `AV3`
+- due aree hanno lo stesso nome, anche con maiuscole o spazi diversi. Due aree possono invece indicare la stessa Vision
+- una cella Vision non è vuota e non indica una sola Vision esistente del progetto
+- la cella va compilata, e il file contiene ancora dopo 30 secondi una modifica non committata di un'altra session
+
+La Request resta `open`. Dopo la correzione del file va accodata di nuovo per nome o con `--every-open`, perché `--every-project` la esclude finché le sue parole non cambiano.
 
 ### La risposta a uno scarto
 
