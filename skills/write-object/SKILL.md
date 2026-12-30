@@ -55,10 +55,12 @@ La skill `/loom-architect:architecture` descrive il percorso fino al sì.
 
 Il numero di un ADR, di una open question, di una Vision, di una Request o di un requirement nuovo è il più alto già usato più uno.
 
+Il numero di una Vision si cerca anche nella storia di git, perché una Vision può essere eliminata mentre altri oggetti ne citano ancora l'id.
+
 ```bash
 ls architecture/decisions | grep -oE '^ADR[0-9]+' | sort -V | tail -1
 ls architecture/open-questions | grep -oE '^OQ[0-9]+' | sort -V | tail -1
-ls architecture/architecture-visions | grep -oE '^AV[0-9]+' | sort -V | tail -1
+{ ls architecture/architecture-visions; git log --format= --name-only -- architecture/architecture-visions; } | grep -oE '(^|/)AV[0-9]+-' | grep -oE 'AV[0-9]+' | sort -V | tail -1
 grep -oE '^\| RQ[0-9]+' architecture/architecture-work-requests.md | sort -V | tail -1
 grep -rhoE '^\| R[0-9]+|^Ritirati:.*' architecture/requirements | grep -oE 'R[0-9]+' | sort -V | tail -1
 # dopo la scrittura: stampa solo i numeri di requirement doppi

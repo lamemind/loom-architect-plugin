@@ -12,7 +12,7 @@ from pathlib import Path
 
 from change_request import read_fields, section_text, split_front_matter, write_fields
 from project_files import first_heading, section_lines
-from repository_file import InvalidRequest, RepositoryFile
+from repository_file import GitFolder, InvalidRequest, RepositoryFile
 from vision_points import POINT_COLUMNS, POINTS_TITLE, VISIONS_FOLDER
 from work_request import ARCHITECTURE_FOLDER, WORK_REQUESTS_PATH, section_bounds
 
@@ -107,11 +107,18 @@ def vision_number(vision_path: str) -> int:
     return int(VISION_FILE.match(Path(vision_path).name)[2])
 
 
+def used_vision_numbers(project_root: Path) -> set[int]:
+    """The numbers of the Visions in the folder and in its history: other objects may still cite a deleted Vision."""
+    logged_paths = GitFolder(project_root).run_checked_git(
+        "log", "--format=", "--name-only", "--", f"{VISIONS_FOLDER}/").splitlines()
+    file_names = [*vision_file_names(project_root), *(Path(logged_path).name for logged_path in logged_paths)]
+    return {int(file_match[2]) for file_match in map(VISION_FILE.match, file_names) if file_match}
+
+
 def new_vision(project_root: Path, name: str, purpose: str, file_slug: str) -> Vision:
     """A Vision with the next number. The slug is also the name of the folder of its pages, so it is never used twice."""
-    file_matches = [VISION_FILE.match(file_name) for file_name in vision_file_names(project_root)]
-    next_number = max((int(file_match[2]) for file_match in file_matches), default=0) + 1
-    if file_slug in {file_match[3] for file_match in file_matches}:
+    next_number = max(used_vision_numbers(project_root), default=0) + 1
+    if file_slug in {VISION_FILE.match(file_name)[3] for file_name in vision_file_names(project_root)}:
         file_slug = f"{file_slug}-{next_number}"
     vision_id = f"AV{next_number}"
     return Vision(vision_id, HEADING_ID.sub("", one_line(name)), one_line(purpose),
