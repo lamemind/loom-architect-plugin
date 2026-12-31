@@ -29,7 +29,7 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **lo script `scripts/open-points.py`**, che stampa in JSON i punti aperti delle Vision di un progetto, oppure quelli da cui dipende una Request
 - **lo script `scripts/check-part.py`**, che esegue i quattro test di una parte di una Vision prima dell'approvazione dell'umano (§I test di una parte)
 - **lo script `scripts/walk-page.mjs`**, che percorre la pagina di una parte in un browser senza finestra (§Il percorso di una pagina)
-- **i testi della preparazione**, in `preparation/`: il contratto della conversazione che divide in task un work package confermato, le istruzioni della conversazione che giudica le domande, e la nota che riceve ogni preflight
+- **il contratto della preparazione**, `preparation/preparation-contract.md`, che riceve l'agente che scrive le task di un work package approvato, ne guida i preflight e ne committa il piano
 - **lo script `scripts/prepare.py`**, che accoda ed esegue la preparazione di un work package
 - **i testi del giudizio di una Request**, in `judgment/`: il contratto del vision architect e quello del lettore cieco, che legge anche una parte di una Vision
 - **lo script `scripts/judge-request.py`**, che accoda ed esegue il giudizio di una Request
@@ -188,49 +188,62 @@ Exit code: **0** nessun problema · **1** almeno un problema, uno per riga · **
 
 ## La preparazione di un work package
 
-**La preparazione divide in task un work package confermato nella roadmap, senza l'umano, e fa eseguire il preflight di ogni task.** Lavorano due conversazioni, e ciascuna riceve il proprio testo nel primo messaggio:
+**Un solo agente prepara un work package approvato, in un job dello shuttle e senza l'umano.** Scrive le task e, quando sono due o più, l'epica che le riunisce; compila le celle Task, guida i preflight uno alla volta, risponde alle loro domande e committa il piano. L'esecuzione viene avviata dall'umano.
 
-- **`preparation/preparation-contract.md`** è il contratto della conversazione che scrive le task: gli ingressi, il testo di una task, le scelte che mancano, le conseguenze di ogni tipo di domanda e il segnale di blocco. La conversazione crea le task con il plugin `loom-works`, e consegna le change request con il plugin `loom-feedback`
-- **`preparation/preparation-judgment.md`** contiene le istruzioni della conversazione che giudica le domande, in sola lettura. Per ogni domanda stabilisce se la risposta cambia un oggetto di `architecture/`, e se vincola più task o più progetti. Il testo non rivela le conseguenze del verdetto, che lo influenzerebbero
+L'agente riceve nel primo messaggio due testi: il contratto `preparation/preparation-contract.md`, con la delega dell'umano, la soglia delle domande e i passi, e i dati del lavoro, cioè il record della roadmap, i requirement, i punti delegati, la pagina approvata, la nota di chi ha approvato la parte e i comandi. Usa le skill del plugin `loom-works`.
 
-- **`preparation/preflight-note.md`** è la nota che ogni preflight riceve in coda al proprio comando: nessuno legge la chat mentre lavora, e il testo finale comincia con la riga che fa comparire la chat fra quelle che aspettano l'umano
-
-La conferma di un record della roadmap vale come direttiva a compilare la sola cella Task dei suoi requirement.
-
-**L'umano avvia ogni preparazione automatica**, oppure chiede a un agente di accodarla. La skill `architecture` non la propone, perché si ferma quasi sempre: dopo il sì a una parte scrive invece un prompt (§La chat di architettura). Con `--dry-run` il comando verifica che il work package si possa preparare, e non scrive il job:
+**L'umano avvia ogni preparazione automatica**, oppure chiede a un agente di accodarla. La skill `architecture` non la propone ancora: dopo il sì a una parte scrive un prompt (§La chat di architettura). Con `--dry-run` il comando verifica che il work package si possa preparare, e non scrive il job:
 
 ```bash
 loom-architect-plugin/scripts/prepare.py enqueue --projects <registry.json> \
   --project-settings .claude/loom-works.json --session-links .claude/loom/session-tasks.jsonl \
-  --preflight-launcher loom-deck-headless --shuttle-home <shuttle-folder> \
-  [--user-file <choices.json>] [--tasks-folder tasks] [--dry-run] <project>/<number>
+  --plan-check loom-works@lamemind:scripts/orchestrator/orchestration_schedule.py --shuttle-home <shuttle-folder> \
+  [--vision <project>·AV<n> --approval-commit <sha>] [--note-file <note.md>] \
+  [--user-file <choices.json>] [--dry-run] <project>/<number>
 ```
 
-**Un work package viene indicato con il progetto della roadmap e con il numero d'ordine della riga**, per esempio `factory/10`. Il comando scrive un job nella lane `default` dello shuttle, che lavora nel progetto dei requirement, e termina con exit code 2, con il motivo e senza scrivere niente, in questi casi:
+**Un work package viene indicato con il progetto della roadmap e con il numero d'ordine del record**, per esempio `factory/10`. Il job usa la lane `default`, e lavora nel progetto che contiene più requirement del record; a parità, in quello del primo requirement che il record nomina. Tutte le task nascono in quel progetto.
 
-- la riga non è fra i work package aperti, non nomina nessun requirement, oppure ne nomina in più progetti o uno che non esiste
-- la preparazione dello stesso work package è già in coda o in corso
-- il progetto non ha il permission mode `auto`, con cui la preparazione può scrivere senza l'umano, oppure non ha la lista delle task
-- i file dei requirement contengono modifiche non committate
+- **`--vision` e `--approval-commit`** indicano la parte approvata. Il comando legge i punti delegati e la pagina da quel commit, perché la cartella può contenere già la parte successiva
+- **`--note-file`** contiene le attenzioni del lavoro. Il job ne conserva il testo
+- **un nuovo lancio senza queste tre opzioni** riprende i valori dell'ultimo job dello stesso work package
+- **`--plan-check`** indica il programma di un plugin installato che controlla il piano, con il plugin e il path al suo interno. La versione installata viene cercata a ogni uso
 
-Il job esegue `prepare.py run`. Il modello e l'effort sono quelli delle attività `preparation` e `preparation-judgment` di `loom-activities.json`, oppure quelli scelti in `--user-file`. I preflight vengono lanciati uno alla volta da `--preflight-launcher`, e il comando registra in `--session-links` che la preparazione ne è il gestore: una chat senza un gestore non comparirebbe fra quelle che aspettano l'umano. Una nuova preparazione dello stesso work package toglie il gestore ai preflight della precedente che riguardano le stesse task.
+Il comando termina con exit code 2, con il motivo e senza scrivere niente, in questi casi:
 
-L'ultima riga dell'output riporta l'esito, le task, e il numero delle domande di architettura, di quelle bloccanti e di quelle dubbie:
+- il record non è fra i work package aperti, non nomina nessun requirement, oppure ne nomina uno che non esiste
+- la preparazione dello stesso work package è in coda o in corso, oppure la sua chat è ancora aperta
+- il progetto non ha il permission mode `auto`, con cui l'agente può scrivere senza l'umano, oppure non ha la lista delle task
+- un file dei requirement contiene modifiche non committate
+- il commit dell'approvazione non contiene la parte, la nota non si legge, oppure il programma di `--plan-check` non è installato
+
+Un orchestrator attivo nello stesso progetto non trattiene la preparazione.
+
+Il job esegue `prepare.py run`, con il modello e l'effort dell'attività `preparation` di `loom-activities.json`, oppure con quelli scelti in `--user-file`, e termina al massimo dopo 3 ore.
+
+**Le celle Task** dei requirement e del record vengono scritte da `prepare.py record-tasks`, che l'agente lancia con la corrispondenza fra le task e i requirement. Il comando conserva gli id già presenti e non li duplica, poi committa ed esegue il push in ogni repo interessato. Una roadmap con modifiche non committate resta invariata:
+
+```bash
+loom-architect-plugin/scripts/prepare.py record-tasks --projects <registry.json> \
+  [--epic T<n>] <project>/<number> T<n>=R<n>,R<n> [T<n>=<project>·R<n> ...]
+```
+
+**L'esito viene calcolato dai file, e non da ciò che l'agente dichiara.** Quando manca qualcosa e nessuna domanda aspetta l'umano, il job invia all'agente una sola volta l'elenco di ciò che manca. L'ultima riga dell'output riporta l'esito, l'epica, le task e il numero delle domande:
 
 ```text
-prepared  <project>/<number>  tasks: T5, T6  architecture questions: 2  blocking: 0  doubtful: 1
+prepared  <project>/<number>  epic: T4  tasks: T5, T6  questions: 0
 ```
 
 | Esito | Significato |
 | --- | --- |
-| `prepared` | ogni requirement ha una task, e ogni preflight è terminato, con le sue domande o senza |
-| `blocked` | almeno una domanda blocca il work package, e la riga nomina le change request che la contengono |
-| `incomplete` | un requirement non ha una task, oppure un preflight è fallito o si è fermato senza una domanda |
-| `skipped` | la riga non può più essere preparata, per uno dei motivi elencati sopra |
+| `waiting` | almeno una domanda aspetta la risposta dell'umano, nella chat della preparazione |
+| `prepared` | ogni requirement ha una task, ogni preflight è concluso e, con un'epica, il piano è committato e supera il proprio controllo |
+| `incomplete` | manca qualcosa, che la riga elenca dopo `missing` |
+| `skipped` | il record non può più essere preparato, per uno dei motivi elencati sopra |
 
-La riga nomina anche i file di `architecture/` cambiati durante il lavoro e che la preparazione non può modificare. Il comando non sa chi li ha cambiati, perché altre session lavorano nello stesso progetto.
+La riga nomina anche la roadmap che non è stata aggiornata, e i file di `architecture/` cambiati durante il lavoro che la preparazione non può modificare, in ogni progetto coinvolto. Il comando non sa chi li ha cambiati, perché altre session lavorano negli stessi progetti.
 
-Exit code di `run`: **0** il job ha lavorato, con qualunque esito · **1** guasto di una conversazione, di un preflight o di un file · **2** argomenti non validi · **143** arresto con SIGTERM, che termina anche il preflight in corso.
+Exit code di `run`: **0** il job ha lavorato, con qualunque esito · **1** guasto della conversazione o di un file · **2** argomenti non validi · **143** arresto con SIGTERM, che termina anche il preflight in corso.
 
 ## Il triage delle change request
 

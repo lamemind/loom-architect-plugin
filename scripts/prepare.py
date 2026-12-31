@@ -1,9 +1,9 @@
 #!/usr/bin/env -S python3 -IB
-"""The preparation of a work package that the human confirmed: its tasks and their preflights, without the human.
+"""The preparation of a work that the human approved: its tasks, their preflights and the plan, by one agent in a job.
 
 Usage:
   prepare.py enqueue --projects <registry.json> --project-settings <path> --session-links <path>
-                     --preflight-launcher <command> [--tasks-folder <path>] [--user-file <file>]
+                     --plan-check <plugin>@<marketplace>:<path> [--user-file <file>]
                      [--vision <project>·AV<n> --approval-commit <sha>] [--note-file <file>]
                      [--shuttle-home <folder>] [--dry-run] <work package>
   prepare.py run     <the same options, without the last two and with the text of the note> <work package>
@@ -14,9 +14,9 @@ that holds the most requirements of the record and, when some hold as many, in t
 record names. The other paths start from the root of that project:
 --project-settings  the JSON file with the key `permissionMode`. The preparation needs `auto`, because in the other modes
                     the commands that write a task ask a permission, and nobody is there to give it
---session-links     the file that says which conversation manages another one (preflights.py)
---tasks-folder      the folder of the task files, with the list `0-tasks.md`: `tasks` by default
---preflight-launcher is the command that launches a preflight, whose interface preflights.py describes.
+--session-links     the file with the task of every conversation, where the job finds the preflights
+--plan-check is the program of the installed plugin of the tasks that checks a plan (installed_program.py). The agent
+finds in the folder of the same plugin the script that writes a question.
 
 --vision and --approval-commit name the approved part, whose delegated points and page are read at that commit, and
 --note-file holds what the agent must pay attention to (preparation_inputs.py). Without any of the three, the job takes
@@ -29,29 +29,14 @@ refuses, with the reason and writing nothing:
 - a project without the permission mode `auto` or without the list of the tasks
 - a file of the requirements with a change that is not committed
 - an approved part that the commit does not hold, and a note that cannot be read
+- a program of --plan-check that is not installed
 An open orchestrator does not hold the preparation back. --dry-run checks the same things and writes nothing.
 
-`run` is the job:
+`run` is the job: one conversation, which receives the contract of the preparation and does the whole work
+(preparation_agent.py). A row that can no longer be prepared ends the job with the last line `skipped`.
 
-1. a row that can no longer be prepared ends the job: `skipped`
-2. a conversation writes the tasks, or takes up those of an earlier preparation, and lists the choices that no object of
-   `architecture/` holds. The command checks that the tasks cover the requirements, and sends the faults back once
-3. another conversation, which only reads, judges the missing choices. A blocking one goes to the point 5, and no
-   preflight starts
-4. every task that has not begun gets its preflight, one at a time, and the judge receives its questions. A preflight that
-   fails does not stop the others. A preflight with questions stays open, and waits for the human
-5. the first conversation delivers the blocking questions as change requests
-
-The last line names the outcome, the tasks, and how many questions are of architecture, blocking and doubtful:
-- `prepared`    every requirement has a task, and every preflight has ended with its questions or without
-- `blocked`     at least one question blocks the work package, and the line names its change requests
-- `incomplete`  a requirement has no task, or a preflight failed or ended with a text that has no question
-The line also names the files of `architecture/` that changed meanwhile and that the preparation must not touch: another
-session can have changed them.
-
-Exit codes of `run`: 0 the job worked, whatever the outcome · 1 a fault: a conversation, a preflight, or a file that cannot
-be read · 2 wrong usage · 143 stopped by SIGTERM, which also ends the preflight in progress. Exit codes of `enqueue`:
-0 job written or valid · 2 nothing written.
+Exit codes of `run`: 0 the job worked, whatever the outcome · 1 a fault of the conversation, or a file that cannot be
+read · 2 wrong usage. Exit codes of `enqueue`: 0 job written or valid · 2 nothing written.
 """
 
 import argparse
@@ -65,33 +50,22 @@ sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))  # -I leaves out the folder of 
 from activity_models import activity_setting  # noqa: E402
 from conversation import ConversationError  # noqa: E402
 from delegation import InvalidDelegation, load_projects  # noqa: E402
+from installed_program import InstalledProgram, MissingProgram  # noqa: E402
 from job_queue import (  # noqa: E402
     WrongUsage, absolute_path, check_shuttle_home, project_permission_mode, slug_text, utc_stamp, write_job,
+    write_spent_tokens,
 )
-from preflights import (  # noqa: E402
-    PreflightEnd, PreflightError, PreflightRunner, SessionLinks, StopSignal, transcript_tokens,
-)
-from preparation_conversations import (  # noqa: E402
-    JudgmentConversation, Verdict, WritingConversation, WrittenTasks, distinct_verdicts,
-)
+from preparation_agent import PERMISSION_MODE, PreparationAgent, contract_text, work_text  # noqa: E402
 from preparation_inputs import (  # noqa: E402
     NOTE_OPTION, PreparationInputs, add_input_options, approved_part, read_note,
 )
 from preparation_jobs import JOB_KIND, check_no_preparation, inherited_inputs  # noqa: E402
-from work_package import (  # noqa: E402
-    InvalidWorkPackage, WorkPackage, architecture_texts, changed_paths, load_work_package, table_rows,
-)
+from project_files import Project  # noqa: E402
+from work_package import InvalidWorkPackage, WorkPackage, load_work_package  # noqa: E402
 
 PREPARATION_LANE = "default"
-WRITING_ACTIVITY = "preparation"
-JUDGMENT_ACTIVITY = "preparation-judgment"
-WRITING_PERMISSION_MODE = "auto"
-JOB_TIMEOUT_SECONDS = 6 * 3600
-PREFLIGHT_TIMEOUT_SECONDS = 3600
-TASK_LIST_NAME = "0-tasks.md"
-TASK_ID_COLUMN = "ID"
-PROGRESS_COLUMN = "Prog"
-NOT_BEGUN = "🔵"
+PREPARATION_ACTIVITY = "preparation"
+JOB_TIMEOUT_SECONDS = 3 * 3600
 
 
 # <editor-fold desc="enqueue">
@@ -100,11 +74,11 @@ def checked_package(arguments: argparse.Namespace) -> WorkPackage:
     work_package = load_work_package(arguments.package_name, load_projects(arguments.projects))
     project_root = work_package.project_root
     permission_mode = project_permission_mode(project_root, arguments.project_settings)
-    if permission_mode != WRITING_PERMISSION_MODE:
+    if permission_mode != PERMISSION_MODE:
         raise InvalidWorkPackage(f"the permission mode of {work_package.project_id} is {permission_mode}, "
-                                 f"and the preparation needs {WRITING_PERMISSION_MODE}")
-    if not (project_root / arguments.tasks_folder / TASK_LIST_NAME).is_file():
-        raise InvalidWorkPackage(f"{work_package.project_id} has no {arguments.tasks_folder / TASK_LIST_NAME}")
+                                 f"and the preparation needs {PERMISSION_MODE}")
+    if not Project(work_package.project_id, project_root).list_path.is_file():
+        raise InvalidWorkPackage(f"{work_package.project_id} has no list of the tasks")
     uncommitted_files = work_package.uncommitted_files()
     if uncommitted_files:
         raise InvalidWorkPackage(f"not committed yet: {', '.join(uncommitted_files)}")
@@ -121,6 +95,7 @@ def enqueue_preparation(arguments: argparse.Namespace) -> int:
     work_package = checked_package(arguments)
     package_name = work_package.package_name
     check_no_preparation(arguments.shuttle_home, package_name)
+    InstalledProgram(arguments.plan_check).program_path()
     inputs = requested_inputs(arguments)
     architecture_part = approved_part(inputs, work_package.registered_roots)
     job_label = f"preparazione · {package_name}"
@@ -134,7 +109,7 @@ def enqueue_preparation(arguments: argparse.Namespace) -> int:
             "command": [
                 str(Path(__file__).resolve()), "run", "--projects", str(arguments.projects),
                 "--project-settings", arguments.project_settings, "--session-links", arguments.session_links,
-                "--preflight-launcher", arguments.preflight_launcher, "--tasks-folder", str(arguments.tasks_folder),
+                "--plan-check", arguments.plan_check,
                 *(["--user-file", str(arguments.user_file)] if arguments.user_file else []),
                 *inputs.job_arguments(), package_name,
             ],
@@ -152,149 +127,26 @@ def enqueue_preparation(arguments: argparse.Namespace) -> int:
 
 
 # <editor-fold desc="run">
-class Preparation:
-    """The job on one work package, with what its last line reports."""
-
-    def __init__(self, work_package: WorkPackage, arguments: argparse.Namespace, stop_signal: StopSignal):
-        self.work_package = work_package
-        self.arguments = arguments
-        self.projects = load_projects(arguments.projects)
-        self.judgment_setting = activity_setting(JUDGMENT_ACTIVITY, arguments.user_file)
-        writing_setting = activity_setting(WRITING_ACTIVITY, arguments.user_file)
-        self.writer = WritingConversation(
-            work_package, self.projects, arguments.tasks_folder, WRITING_PERMISSION_MODE, writing_setting)
-        self.preflight_runner = PreflightRunner(
-            arguments.preflight_launcher, work_package.project_root,
-            SessionLinks(work_package.project_root / arguments.session_links, self.writer.session_id,
-                         work_package.package_name),
-            stop_signal, PREFLIGHT_TIMEOUT_SECONDS)
-        self.written_tasks = WrittenTasks({}, (), ())
-        self.verdicts: list[Verdict] = []
-        self.failed_tasks: list[str] = []
-        self.unclear_tasks: list[str] = []
-        self.request_paths: list[str] = []
-        self.judgment_tokens = 0
-        self.preflight_tokens: list[int | None] = []
-        print(f"conversation {self.writer.session_id}  {writing_setting.model} {writing_setting.effort}")
-
-    def execute(self) -> None:
-        self.written_tasks = self.writer.write_tasks()
-        for task_id, requirement_ids in self.written_tasks.requirements_of_task.items():
-            print(f"task {task_id}: {', '.join(requirement_ids)}")
-        self.judge_choices()
-        if not self.blocking_verdicts():
-            for task_id in self.written_tasks.requirements_of_task:
-                self.prepare_task(task_id)
-        if self.blocking_verdicts():
-            self.request_paths = self.writer.deliver_questions(self.blocking_verdicts())
-
-    def blocking_verdicts(self) -> list[Verdict]:
-        return [verdict for verdict in distinct_verdicts(self.verdicts) if verdict.is_blocking]
-
-    def judge_choices(self) -> None:
-        missing_choices = self.written_tasks.missing_choices
-        if not missing_choices:
-            return
-        question_texts = {
-            choice.choice_id: f"{choice.question_text}\n\nRequirement: {', '.join(choice.requirement_ids)}"
-            for choice in missing_choices}
-        source_text = "\n\n".join(f"## {choice_id}\n\n{text}" for choice_id, text in question_texts.items())
-        self.judge_questions(question_texts, source_text)
-
-    def prepare_task(self, task_id: str) -> None:
-        progress = self.task_progress(task_id)
-        if progress != NOT_BEGUN:
-            print(f"preflight {task_id}: not needed, its progress is {progress or 'unknown'}")
-            return
-        try:
-            preflight_end = self.preflight_runner.run_preflight(task_id)
-            self.preflight_tokens.append(transcript_tokens(preflight_end.session_id))
-            self.read_preflight(task_id, preflight_end)
-        except (PreflightError, ConversationError, OSError) as error:
-            print(f"preflight {task_id}: failed: {error}")
-            self.failed_tasks.append(task_id)
-
-    def task_progress(self, task_id: str) -> str:
-        list_path = self.work_package.project_root / self.arguments.tasks_folder / TASK_LIST_NAME
-        rows = table_rows(list_path.read_text(encoding="utf-8"))
-        return next((row.cells.get(PROGRESS_COLUMN, "") for row in rows if row.cells.get(TASK_ID_COLUMN) == task_id), "")
-
-    def read_preflight(self, task_id: str, preflight_end: PreflightEnd) -> None:
-        questions = preflight_end.questions
-        if preflight_end.is_completed:
-            print(f"preflight {task_id}: completed without questions")
-            return
-        if not preflight_end.is_marked:
-            print(f"preflight {task_id}: its text does not begin with the line of a question, so its chat does not "
-                  "show among those that wait for the human")
-        if not questions:
-            print(f"preflight {task_id}: it stopped without a question\n{preflight_end.final_text.strip()}")
-            self.unclear_tasks.append(task_id)
-            return
-        print(f"preflight {task_id}: it waits for the human on {', '.join(questions)}")
-        self.judge_questions(questions, preflight_end.final_text, task_id)
-
-    def judge_questions(self, question_texts: dict[str, str], source_text: str, task_id: str = "") -> None:
-        judge = JudgmentConversation(self.work_package, self.projects, self.arguments.tasks_folder,
-                                     self.judgment_setting, task_id or "scelte mancanti")
-        print(f"judgment {task_id or 'of the missing choices'}: conversation {judge.session_id}")
-        judged_choices = self.written_tasks.missing_choices if task_id else ()
-        try:
-            new_verdicts = judge.judge(question_texts, source_text, task_id, judged_choices)
-        finally:
-            self.judgment_tokens += judge.spent_tokens
-        for verdict in new_verdicts:
-            print(f"  {verdict.summary_line()}")
-        self.verdicts += new_verdicts
-
-    def spent_tokens(self) -> int | None:
-        """None when a preflight does not say its tokens: a part of the sum would look like the whole."""
-        if self.failed_tasks or None in self.preflight_tokens:
-            return None
-        return self.writer.spent_tokens + self.judgment_tokens + sum(self.preflight_tokens)
-
-    def outcome(self) -> str:
-        if self.request_paths:
-            return "blocked"
-        is_incomplete = self.failed_tasks or self.unclear_tasks or self.written_tasks.uncovered_requirements
-        return "incomplete" if is_incomplete else "prepared"
-
-    def final_line(self, unexpected_paths: list[str]) -> str:
-        verdicts = distinct_verdicts(self.verdicts)
-        line_parts = [
-            f"{self.outcome()}  {self.work_package.package_name}",
-            f"tasks: {', '.join(self.written_tasks.requirements_of_task) or '-'}",
-            f"architecture questions: {sum(verdict.is_architecture for verdict in verdicts)}",
-            f"blocking: {sum(verdict.is_blocking for verdict in verdicts)}",
-            f"doubtful: {sum(verdict.is_doubtful for verdict in verdicts)}",
-        ]
-        for part_name, part_values in (
-            ("change requests", self.request_paths), ("without a task", self.written_tasks.uncovered_requirements),
-            ("failed preflights", self.failed_tasks), ("unclear preflights", self.unclear_tasks),
-            ("changed in architecture", unexpected_paths),
-        ):
-            if part_values:
-                line_parts.append(f"{part_name}: {', '.join(part_values)}")
-        return "  ".join(line_parts)
-
-
-def run_preparation(arguments: argparse.Namespace, stop_signal: StopSignal) -> int:
+def run_preparation(arguments: argparse.Namespace) -> int:
     run_folder = os.environ.get("LOOM_SHUTTLE_RUN_DIR")
     if not run_folder:
         raise WrongUsage("run is a job of the shuttle: write it with enqueue")
+    inputs = PreparationInputs(arguments.vision, arguments.approval_commit, arguments.note_text)
     try:
         work_package = checked_package(arguments)
+        architecture_part = approved_part(inputs, work_package.registered_roots)
     except InvalidWorkPackage as error:
         print(f"skipped  {arguments.package_name}: {error}")
         return 0
-    texts_before = architecture_texts(work_package)
-    preparation = Preparation(work_package, arguments, stop_signal)
-    preparation.execute()
-    spent_tokens = preparation.spent_tokens()
-    if spent_tokens is not None:
-        Path(run_folder, "tokens.txt").write_text(f"{spent_tokens}\n", encoding="utf-8")
-    print(preparation.final_line(changed_paths(texts_before, architecture_texts(work_package))))
-    return 1 if preparation.failed_tasks else 0
+    task_plugin = InstalledProgram(arguments.plan_check).plugin_root()
+    setting = activity_setting(PREPARATION_ACTIVITY, arguments.user_file)
+    agent = PreparationAgent(work_package, setting, [task_plugin])
+    print(f"conversation {agent.session_id}  {setting.model} {setting.effort}")
+    result = agent.send_message(f"{contract_text(work_package).strip()}\n\n---\n\n"
+                                f"{work_text(work_package, architecture_part, inputs.note_text, task_plugin, '')}")
+    print(str(result.get("result") or "").strip())
+    write_spent_tokens(run_folder, agent.spent_tokens)
+    return 0
 # </editor-fold>
 
 
@@ -309,9 +161,7 @@ def parse_arguments() -> argparse.Namespace:
     package_arguments.add_argument("--projects", type=absolute_path, required=True, metavar="REGISTRY")
     package_arguments.add_argument("--project-settings", type=relative_path, required=True, metavar="PATH")
     package_arguments.add_argument("--session-links", type=relative_path, required=True, metavar="PATH")
-    package_arguments.add_argument("--preflight-launcher", required=True, metavar="COMMAND")
-    package_arguments.add_argument("--tasks-folder", type=lambda text: Path(relative_path(text)), default=Path("tasks"),
-                                   metavar="PATH")
+    package_arguments.add_argument("--plan-check", required=True, metavar="PROGRAM")
     package_arguments.add_argument("--user-file", type=absolute_path, metavar="FILE",
                                    help="the model and the effort that the user chose for the activities")
     add_input_options(package_arguments)
@@ -331,15 +181,14 @@ def parse_arguments() -> argparse.Namespace:
 def main() -> int:
     arguments = parse_arguments()
     sys.stdout.reconfigure(line_buffering=True)  # the human reads the log of a job that is still running
-    stop_signal = StopSignal()
     try:
         if arguments.command == "enqueue":
             return enqueue_preparation(arguments)
-        return run_preparation(arguments, stop_signal)
+        return run_preparation(arguments)
     except WrongUsage as error:
         print(f"prepare {arguments.command}: {error}", file=sys.stderr)
         return 2
-    except (ConversationError, InvalidWorkPackage, InvalidDelegation, OSError) as error:
+    except (ConversationError, InvalidWorkPackage, InvalidDelegation, MissingProgram, OSError) as error:
         print(f"prepare {arguments.command}: {error}", file=sys.stderr)
         return 2 if arguments.command == "enqueue" else 1
 

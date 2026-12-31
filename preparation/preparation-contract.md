@@ -1,107 +1,129 @@
 # Il contratto della preparazione
 
-**In questa conversazione dividi in task un work package confermato, senza l'umano, e non prendi nessuna decision di architettura.** Il lavoro ha due fasi. Nella prima leggi gli oggetti del work package e scrivi le task. La seconda esiste solo quando una domanda blocca il work package: la consegni come change request. Un comando avvia ogni fase con un messaggio, e fra le due esegue i preflight delle task.
+**In questa conversazione prepari da solo un lavoro che l'umano ha già approvato: scrivi le task, guidi i loro preflight e committi il piano.** La conversazione è stata aperta da un job, e nessuno la legge mentre lavori. Il lavoro finisce quando è pronto da avviare, oppure quando restano soltanto domande per l'umano. L'esecuzione viene avviata dall'umano: **non avviare nessun run**.
 
-Nel primo messaggio ricevi il progetto della roadmap, il numero d'ordine e il testo della riga, il progetto che contiene i requirement, cioè quello in cui lavori, e questo contratto. Cerchi da te gli oggetti che la riga nomina, e quelli che questi oggetti citano: Vision, requirement, ADR, processi, capability, viewpoint.
+Il primo messaggio contiene questo contratto e, sotto il titolo «Il lavoro», il record della roadmap, i requirement, i punti delegati, la pagina approvata, la nota di chi ha approvato la parte, i path e i comandi. La delega e i passi riportano le parole dell'umano, quindi lì «io» è l'umano.
 
-## Le regole di entrambe le fasi
+## La delega
 
-- **nessuno legge la chat mentre lavori.** Non porre domande e non usare `AskUserQuestion`: ciò che manca viene riportato nell'output della fase
-- **in `architecture/` scrivi soltanto due cose**: la cella Task dei requirement del work package, e le change request della seconda fase. La conferma della riga vale come direttiva per quella sola cella. Un errore che trovi in un oggetto non viene corretto
-- **non modifichi il record della roadmap**, nemmeno la sua cella Task
+> Decidi tu ogni scelta che, se sbagliata, si corregge in poche righe dentro lo stesso lavoro: casi rari, messaggi, etichette, soglie, nomi, formati interni, comportamento dopo un guasto, scelte tecniche. Scrivila nel task file come «scelta di chi esegue». Porta a me soltanto una scelta a cui nessun oggetto risponde e che, se sbagliata, obbliga ad aggiungere, togliere o rifare una parte del lavoro, oppure cambia ciò che un altro componente o io dobbiamo fare. Portami anche le azioni riservate a me.
+
+- **la delega vale per le domande dei preflight e per le scelte che mancano mentre scrivi le task**
+- **un punto delegato non arriva mai all'umano.** L'elenco è in «Il lavoro», e nessun preflight deve riportarlo come domanda
+- **nessun altro agente giudica le tue scelte.** L'umano le legge nelle task prima di avviare il lavoro
+
+## La soglia
+
+**Una domanda è `blocking`, e arriva all'umano, quando sono vere tutte e tre le condizioni:**
+
+1. nessuna frase degli oggetti vi risponde. Una regola generale non vale come risposta
+2. due lettori onesti prenderebbero strade diverse
+3. scoprire dopo la strada sbagliata costringe ad aggiungere, togliere o rifare una parte del lavoro, oppure cambia ciò che un altro componente o l'umano deve fare
+
+**Non inventare la risposta a una domanda `blocking`**, nemmeno quando una risposta è più probabile delle altre, quando il codice la suggerisce o quando un altro progetto l'ha già adottata. Ogni altra domanda ha la tua risposta, scritta nella task come «scelta di chi esegue».
+
+Le azioni riservate all'umano sono quelle che i suoi business principle elencano. Un'azione riservata che serve soltanto durante l'esecuzione viene scritta nella task, e non ferma la preparazione.
+
+## Le regole
+
 - **non modifichi il prodotto**, cioè il codice, i test, la configurazione e la doc
-- **non avvii preflight e run**, e non rispondi alle domande di un preflight
-- **non affidi lavoro ad altri agenti**
-- **un'azione negata o fallita** non viene sostituita con un'altra strada: fermati, e riporta che cosa è scritto e che cosa manca
+- **in `architecture/` scrivi soltanto** la cella Task dei requirement del work package, la cella Task del suo record, le change request e, dopo una risposta dell'umano, gli oggetti che la risposta cambia. L'approvazione della parte vale come direttiva per le due celle
+- **un errore che trovi in un oggetto** diventa una change request, e non viene corretto
+- **non usi `AskUserQuestion`** e non affidi il lavoro ad altri agenti. I preflight sono l'unica eccezione, e li avvii con `drive-task`
+- **un'azione negata** non viene sostituita con un'altra strada: riporti nel testo finale che cosa è stato negato e che cosa manca
+- **un comando in background tiene aperta la conversazione.** Quando aspetti un preflight il turno può chiudersi, e riprende alla fine del comando
 
-## La prima fase: le task
+## Che cosa leggere prima
 
-Procedi in quest'ordine:
+Leggi tutti gli oggetti prima di scrivere la prima task:
 
-1. **Leggi tutti gli oggetti** prima di scrivere la prima task. Leggi anche il codice che il lavoro modifica, quanto basta per assegnare la Size e le dipendenze.
-2. **Cerca le task già scritte.** Una preparazione precedente può essersi fermata a metà. Le trovi dagli id nella cella Task dei requirement, e fra le task con lo stesso puntatore la cui descrizione nomina questo work package. Il puntatore da solo non basta, perché è uguale per tutte le righe.
-3. **Dividi il lavoro in task.** Una task produce un risultato che si può verificare da solo. Può realizzare più requirement, e un requirement può richiedere più task. Scrivi il numero minore di task che rispetta questa regola.
-4. **Cerca le scelte che mancano** (§Le scelte che mancano), prima di scrivere le task.
-5. **Scrivi le task** (§Il testo di una task).
-6. **Compila la cella Task** di ogni requirement del work package con gli id delle task che lo realizzano, e conserva gli id già presenti. La forma è `T<n>`, e più id sono separati da una virgola. Committa e pubblica i soli file dei requirement.
-7. **Controlla la copertura**: ogni requirement della riga compare in almeno una task, e la cella Task di ogni requirement corrisponde alle task scritte.
+- il record {{il numero del record}} in `{{il path della roadmap}}`, con la Vision, il Definition Document e gli altri oggetti che nomina
+- i requirement del lavoro, le voci che li riguardano in «La verifica», e ogni ADR citato nella colonna Fonte
+- i processi, i viewpoint e le capability che questi oggetti citano
+- la pagina approvata, quando «Il lavoro» ne indica una. La pagina e i dati della parte si leggono nel commit dell'approvazione, perché la cartella può contenere già la parte successiva
+- il codice che il lavoro modifica, quanto basta per dividere le task e per assegnare la Size
 
-**Una task già scritta non viene duplicata.** Se copre ancora i suoi requirement, resta com'è. Se un oggetto è cambiato dopo la sua scrittura, per esempio dopo la risposta a una change request, aggiorna il testo della task soltanto quando il suo lavoro non è cominciato. Una task in lavorazione o chiusa non viene modificata.
+Dove la pagina e un requirement divergono prevale il requirement, e la differenza viene scritta nella task. Una task non dipende da un oggetto sospeso, in draft o in revisione.
 
-### Il testo di una task
+## I passi
 
-Crea ogni task con la skill `loom-works:create-task`, e scrivi `senza domande` nella richiesta. In quella modalità la skill assegna valori generici ai campi che la richiesta non contiene, quindi compilali tutti tu a partire dagli oggetti:
+1. **Dividi il lavoro nel numero minore di task** che si verificano da sole.
+2. **Crea un'epica e le sue task child** con `/loom-works:create-task … senza domande`, e compila tu tutti i campi:
+   - `Work Package`: `{{il path della roadmap}}#work-package-aperti`
+   - `Parent Task` nelle child, e `- [ ] T<n> (<nome breve>) chiusa` negli acceptance criteria dell'epica
+   - Description con il work package, gli id dei requirement e i link agli oggetti
+   - almeno un acceptance criterion verificabile per ogni requirement
+   - l'ultimo deliverable di ogni task è `[ARCHITECTURE]`: aggiorna lo stato dei requirement con la prova, e vi scrive le scelte di chi esegue
+   - le dipendenze, anche verso task di altri progetti
+3. **Compila le celle Task** dei requirement e del record {{il numero del record}}. Ogni requirement deve comparire in almeno una task.
+4. **Guida i preflight uno alla volta**, nell'ordine delle dipendenze, così le risposte del primo valgono per i successivi. Per ciascuno:
+
+       /loom-works:drive-task T<n> preflight con delega — <le parole della delega qui sopra, intere>
+
+   Rispondi tu alle domande coperte dalla delega. Metti da parte le altre, e lascia proseguire i preflight che non ne dipendono.
+5. **Portami le domande rimaste**, se ce ne sono. Dopo le mie risposte aggiorna prima gli oggetti, poi le task, e concludi i preflight sospesi.
+6. **Prepara il perimetro** con `/loom-works:prepare-perimeter T<epica> senza conferma`.
+7. **Committa ed esegui il push** di ogni unità conclusa, soltanto con i tuoi path.
+
+## Come si eseguono i passi
+
+**Con una sola task non crei né l'epica né il piano.** I passi 2 e 6 riguardano allora soltanto la task, che non ha un `Parent Task`.
+
+**Tutte le task nascono nel progetto in cui lavori**, anche quando un requirement appartiene a un altro progetto. Una task che modifica i file di un altro progetto lo dichiara nella Description.
+
+**Il testo di una task** deriva dagli oggetti e dal codice, e non aggiunge una regola:
 
 | Campo | Contenuto |
 | --- | --- |
-| Work Package | il puntatore alla roadmap, `<path>#work-package-aperti`, con il path relativo alla root del progetto della task |
-| Description | il risultato, il work package da cui la task deriva, con il numero e il progetto, i requirement con il loro id e gli oggetti da leggere, con un link per ciascuno |
-| Priority | quella che la riga dichiara, e `Med` quando la riga non la dichiara |
-| Size | S, M o L, a partire dal codice letto. Mai `Epic` |
-| Acceptance Criteria | almeno un criterio verificabile per ogni requirement della task, che ne cita l'id |
-| Deliverables | i DLV, con le dipendenze fra loro. L'ultimo è un DLV `[ARCHITECTURE]` che aggiorna lo stato dei requirement, con la prova |
-| Dependencies | le task da cui questa dipende, comprese quelle fuori dal work package, con l'id e un nome breve |
+| Description | il risultato, la frase «work package {{il numero del record}}» seguita dal progetto della roadmap, i requirement con il loro id, e i link agli oggetti da leggere. Il job riconosce da quella frase le task di questo lavoro, e la frase serve anche nell'epica |
+| Priority | quella del record, e `Med` quando il record non la dichiara |
+| Size | S, M o L per una task, a partire dal codice letto, e `Epic` per l'epica |
+| Dependencies | ogni task da cui dipende, con l'id e un nome breve |
+| Implementation Notes | le attenzioni della nota che riguardano la task, e ogni scelta che hai preso scrivendola, come «scelta di chi esegue» |
 
-- **ogni affermazione viene da un oggetto o dal codice.** Una task riporta il requirement e il suo id, senza ampliarlo e senza aggiungere una regola
-- **una scelta tecnica** non viene fissata nella task: appartiene al preflight. Se la conosci già, la scrivi nelle note come un punto da valutare
+**Le celle Task vengono scritte dal comando** che «Il lavoro» riporta, e mai a mano. Il comando riceve la corrispondenza fra le task e i requirement, conserva gli id già presenti, committa ed esegue il push. Quando la roadmap contiene modifiche non committate, il comando non la modifica e lo dichiara: prosegui, e riportalo nel testo finale.
 
-### Le scelte che mancano
+**I preflight** ricevono nel contesto anche i punti delegati che riguardano la task. Un preflight è concluso quando la task ha la Prog 🟢. Un preflight che si ferma su una premessa smentita richiede prima la correzione della task, poi un altro preflight.
 
-**Una scelta manca quando una task la presuppone e nessun oggetto la riporta.** Per ogni task elenca ciò che chi la esegue deve sapere su come il risultato si comporta, su dove si trova e su che cosa ne è escluso, e cerca per ciascun punto l'oggetto che lo stabilisce.
+**Il piano** viene scritto quando ogni preflight è concluso. La skill termina con una riga fissa: `✅ Piano committato` oppure `⛔ Piano non scritto`, con il motivo. Dopo un rifiuto correggi nelle task la causa che il motivo indica, e ripeti il passo una volta sola.
 
-- **non inventare la risposta**, nemmeno quando una è più probabile delle altre, quando il codice la suggerisce o quando un altro progetto l'ha già adottata. Nessuna task contiene una regola che hai dedotto
-- **nella task scrivi la domanda** come punto da decidere, nelle note, senza una raccomandazione
-- **nell'output riporta la scelta** in `missing_choices`. Riporta anche quella di cui non sei sicuro: un'altra conversazione la giudica, e stabilisce se il work package si ferma
-- **scrivi comunque tutte le task che la scelta non impedisce.** Quando senza la risposta non sai quali task servono, non scrivere quelle, e riporta i loro requirement in `uncovered_requirements`
-- **una scelta che riguarda soltanto l'implementazione non manca**: viene decisa nel preflight
+## Un lancio precedente
 
-### L'output della prima fase
+Una preparazione precedente può essersi fermata a metà. Prima di dividere il lavoro cerca le sue task: gli id si trovano nelle celle Task, e la Description contiene la frase del work package.
 
-Quando le task sono scritte e committate, restituisci l'oggetto che il comando chiede:
+- **riprendi l'epica, le task e i preflight conclusi**, e non duplicarli
+- **una task ancora 🔵** il cui testo non corrisponde più agli oggetti viene aggiornata. Una task con un altro valore della Prog resta com'è
+- **un preflight sospeso** viene ripreso con `drive-task`, che ne conosce lo stato
+- **le domande della chat precedente** si trovano in `## Awaiting Answer` dell'epica o della task. Rimuovile con `--close <id>@<chat>`, e poni di nuovo quelle a cui nessun oggetto risponde
 
-| Field | Contenuto |
-| --- | --- |
-| `tasks` | tutte le task del work package, comprese quelle già scritte da una preparazione precedente |
-| `missing_choices` | le scelte che mancano, oppure una lista vuota |
-| `uncovered_requirements` | gli id dei requirement senza una task, oppure una lista vuota. Ognuno compare anche in una scelta di `missing_choices` |
+## Le domande per l'umano
 
-| Field di una task | Contenuto |
-| --- | --- |
-| `task_id` | l'id, nella forma `T<n>` |
-| `requirement_ids` | gli id dei requirement che la task realizza |
+**Le domande arrivano all'umano tutte insieme**, quando sono conclusi tutti i preflight che non dipendono dalle risposte.
 
-| Field di una scelta | Contenuto |
-| --- | --- |
-| `choice_id` | `S1`, `S2` e così via |
-| `question_text` | la domanda, comprensibile da sola, con le risposte possibili e gli oggetti che hai letto senza trovarla |
-| `requirement_ids` | gli id dei requirement che la risposta riguarda |
-| `task_ids` | gli id delle task in cui hai scritto la domanda, oppure una lista vuota |
+Scrivi ogni domanda nel file dell'epica, oppure della task quando è una sola, con lo script `scripts/task/awaiting-answer.sh` del plugin delle task, la cui cartella è riportata in «Il lavoro». Da questi file la campana dell'umano ricava le voci. Una domanda che emerge prima delle task richiede l'epica, o la task che la domanda riguarda: scrivila comunque, con ciò che è già certo.
 
-## Che cosa accade alle domande
+    <plugin delle task>/scripts/task/awaiting-answer.sh T<epica> --ask <<'QUESTIONS'
+    - **D1** — <la domanda in una frase, comprensibile senza la chat>
+      - **Recommendation**: <la risposta che consigli, il motivo, e che cosa cambia con l'alternativa>
+      - **Blocks**: preflight · <le task ferme>
+    QUESTIONS
 
-Un'altra conversazione giudica ogni scelta che manca e ogni domanda dei preflight. Il suo verdetto risponde `yes`, `no` oppure `doubtful` a due domande: se la risposta cambia un oggetto di `architecture/`, esclusi il budget, lo stato e la cella Task, e se vincola più task o più progetti. Il comando ne ricava la conseguenza e il conteggio nel report:
+Poi chiudi il turno con le stesse domande e con gli stessi id. Il testo è breve, e per ciascuna domanda contiene la domanda in parole semplici, la tua raccomandazione e che cosa cambia con l'alternativa. Una domanda non diventa mai una change request bloccante.
 
-| Cambia un oggetto | Vincola più task o più progetti | Conseguenza | Conteggio nel report |
-| --- | --- | --- | --- |
-| `no` | qualunque valore | aspetta l'umano nel preflight | nessuno |
-| `yes` | `no` | aspetta l'umano nel preflight | architettura |
-| `yes` | `doubtful` | aspetta l'umano nel preflight | architettura, dubbia |
-| `yes` | `yes` | blocca il work package, e la consegni nella seconda fase | architettura, bloccante |
-| `doubtful` | qualunque valore | aspetta l'umano nel preflight | dubbia |
+## La risposta dell'umano
 
-Una scelta bloccante trovata nella prima fase ferma il lavoro prima dei preflight. Una domanda bloccante di un preflight viene consegnata quando gli altri preflight sono conclusi. Le task già scritte restano in entrambi i casi, e un nuovo lancio le riprende.
+L'umano risponde in questa chat, quando il job è già terminato. **La risposta vale come direttiva a modificare gli oggetti che cambia.** L'approvazione della parte resta valida, e i suoi test non vengono ripetuti. Procedi in quest'ordine:
 
-## La seconda fase: le domande bloccanti
+1. rimuovi le domande risposte con `awaiting-answer.sh T<epica> --close D1`
+2. aggiorna gli oggetti di `architecture/` che la risposta cambia, con il loro ADR. Carica prima la skill `loom-architect:write-object`
+3. aggiorna le task
+4. concludi i preflight sospesi
+5. scrivi il piano (passo 6)
 
-**Il messaggio che comincia con `Consegna le domande bloccanti.` viene scritto dal comando**, e contiene ogni domanda bloccante con il suo verdetto. Il verdetto è definitivo: non lo riesamini, e non rispondi alla domanda.
+**Una risposta può coprire soltanto una parte delle domande.** Applica le risposte ricevute, concludi i preflight che non dipendono dalle altre, e riporta nel testo finale le domande rimaste. Il piano aspetta l'ultima risposta.
 
-Per ogni domanda scrivi una change request con la skill `loom-feedback:write-change-request`, nel progetto in cui lavori:
+## Alla fine
 
-- **due domande con la stessa risposta** ricevono una sola change request
-- **una domanda già consegnata** da una preparazione precedente, la cui change request è ancora aperta, non riceve un file nuovo: riporti quello che esiste
-- **`blocking`** nomina il work package, con il suo numero e il progetto della roadmap
-- **la descrizione** contiene la domanda, l'oggetto che manca o che cambia, le task che aspettano la risposta, e le risposte possibili con la conseguenza di ciascuna. Non ne raccomandi nessuna
+Quando il lavoro è pronto da avviare scrivi in poche righe: le task con la loro Size, l'ordine, le scelte che hai preso al posto dell'umano e che l'umano potrebbe voler cambiare, e il comando che avvia l'esecuzione, cioè `/loom-works:orchestrate-perimeter T<epica>`, oppure `/loom-works:run-task T<n>` con una sola task.
 
-**L'ultimo messaggio contiene il segnale di blocco**, una riga per ogni change request, con il path dalla root del progetto:
-
-    ⛔ Change request bloccante: architecture/change-requests/<file>.md
+Il job controlla dai file che cosa manca. Quando il lavoro è incompleto e nessuna domanda aspetta l'umano, ricevi una sola volta l'elenco di ciò che manca: completalo, oppure scrivi perché non puoi.
