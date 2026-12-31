@@ -76,7 +76,9 @@ loom-architect-plugin/scripts/framework.py index
 
 **In un progetto che dichiara le proprie aree l'agente mantiene anche quel file** (§Le aree dichiarate da un progetto). Propone una modifica del testo con una domanda propria, separata dal sì a una parte.
 
-**Soluzione provvisoria**: dopo il sì l'agente scrive il prompt per un agente nuovo che prepara il lavoro, dal template `skills/architecture/preparation-prompt-template.md`. La preparazione automatica lo sostituirà quando `loom-works·R88` sarà soddisfatto.
+**Dopo il sì l'agente accoda la preparazione del lavoro, senza un'altra conferma** (§La preparazione di un work package), a meno che l'umano abbia chiesto di aspettare. Passa al job la Vision, il commit del sì e una nota con le attenzioni del lavoro: i rischi tecnici, l'ordine consigliato, i lavori in corso sugli stessi file, i prodotti in uso che nessun agente riavvia e gli oggetti sospesi. Riferisce poi all'umano che la preparazione è partita, e che l'esito comparirà nella campana.
+
+**Il prompt per un agente nuovo è la riserva**, e deriva dal template `skills/architecture/preparation-prompt-template.md`. L'agente lo scrive soltanto quando il comando rifiuta l'accodamento, di cui riferisce il motivo, oppure quando l'umano lo chiede. Il template contiene la stessa delega e gli stessi passi del contratto della preparazione, e verrà rimosso dopo tre preparazioni riuscite di fila (`loom-works·R119`).
 
 ## Ciò che aspetta l'umano
 
@@ -193,7 +195,7 @@ Exit code: **0** nessun problema · **1** almeno un problema, uno per riga · **
 
 L'agente riceve nel primo messaggio due testi: il contratto `preparation/preparation-contract.md`, con la delega dell'umano, la soglia delle domande e i passi, e i dati del lavoro, cioè il record della roadmap, i requirement, i punti delegati, la pagina approvata, la nota di chi ha approvato la parte e i comandi. Usa le skill del plugin `loom-works`.
 
-**L'umano avvia ogni preparazione automatica**, oppure chiede a un agente di accodarla. La skill `architecture` non la propone ancora: dopo il sì a una parte scrive un prompt (§La chat di architettura). Con `--dry-run` il comando verifica che il work package si possa preparare, e non scrive il job:
+**L'agente della chat di architettura accoda la preparazione dopo il sì a una parte** (§La chat di architettura). L'umano può anche avviarla con il comando, oppure chiedere a un agente di accodarla. Con `--dry-run` il comando verifica che il work package si possa preparare, e non scrive il job:
 
 ```bash
 loom-architect-plugin/scripts/prepare.py enqueue --projects <registry.json> \
@@ -219,6 +221,12 @@ Il comando termina con exit code 2, con il motivo e senza scrivere niente, in qu
 - il commit dell'approvazione non contiene la parte, la nota non si legge, oppure il programma di `--plan-check` non è installato
 
 Un orchestrator attivo nello stesso progetto non trattiene la preparazione.
+
+**Il comando conta le preparazioni riuscite di fila.** Dopo avere scritto il job, quando le ultime preparazioni concluse sono terminate con l'esito `prepared` e riguardano almeno tre work package diversi, stampa una riga con i loro nomi. Una preparazione in corso non conta, e un altro esito azzera la serie. L'agente che legge la riga chiede con una change request di rimuovere il prompt di riserva:
+
+```text
+prepared in a row: <project>/<number>, <project>/<number>, <project>/<number>
+```
 
 Il job esegue `prepare.py run`, con il modello e l'effort dell'attività `preparation` di `loom-activities.json`, oppure con quelli scelti in `--user-file`, e termina al massimo dopo 3 ore.
 
