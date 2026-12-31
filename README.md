@@ -327,7 +327,7 @@ Una change request che la conversazione chiude con un altro `decided-by`, o con 
 
 ## La risposta dell'umano
 
-Una change request con lo `status` `proposed` aspetta la risposta dell'umano. L'umano risponde dal dettaglio della change request in cockpit, che lancia uno di questi comandi, oppure riprende la conversazione, il cui id si trova nel field `triage-session`.
+Una change request con lo `status` `proposed` aspetta la risposta dell'umano. L'umano risponde con uno di questi comandi, eseguito a mano o da un'applicazione, oppure riprende la conversazione, il cui id si trova nel field `triage-session`.
 
 ```bash
 loom-architect-plugin/scripts/triage.py answer --project <id> --projects <registry.json> --shuttle-home <shuttle-folder> \
