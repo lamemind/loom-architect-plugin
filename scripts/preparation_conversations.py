@@ -123,9 +123,9 @@ def package_description(work_package: WorkPackage) -> str:
         f"# Il work package\n\n"
         f"- progetto della roadmap: `{work_package.package_name.split('/')[0]}`, nel file `{work_package.roadmap_path}`\n"
         f"- numero d'ordine: {work_package.package_name.split('/')[1]}\n"
-        f"- progetto dei requirement: `{work_package.requirement_project}`, nella cartella corrente\n"
-        f"- requirement: {', '.join(work_package.requirement_ids)}, in "
-        f"{', '.join(f'`{path.relative_to(work_package.project_root)}`' for path in work_package.requirement_files)}\n\n"
+        f"- progetto dei requirement: `{work_package.project_id}`, nella cartella corrente\n"
+        f"- requirement: {', '.join(work_package.requirement_names)}, in "
+        f"{', '.join(f'`{path.relative_to(work_package.project_root)}`' for path in work_package.requirements_by_file())}\n\n"
         f"La riga della roadmap:\n\n{work_package.row_text}\n"
     )
 
@@ -184,7 +184,7 @@ class WritingConversation(Conversation):
         covered_ids = {requirement_id for ids in written_tasks.requirements_of_task.values() for requirement_id in ids}
         questioned_ids = {requirement_id for choice in written_tasks.missing_choices
                           for requirement_id in choice.requirement_ids}
-        expected_ids = set(self.work_package.requirement_ids)
+        expected_ids = set(self.work_package.requirement_names)
         for requirement_id in sorted(expected_ids - covered_ids - set(written_tasks.uncovered_requirements)):
             faults.append(f"{requirement_id} non compare in nessuna task, e non è fra i requirement senza una task")
         for requirement_id in sorted(set(written_tasks.uncovered_requirements) - questioned_ids):

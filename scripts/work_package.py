@@ -1,11 +1,13 @@
 """A confirmed work package: a row of the open work packages of a roadmap, with the requirements that it names.
 
 The row names a requirement as `<project>·R<n>`. An id without its project has the project of the id before it, or the
-one of the roadmap, and «da R<n> a R<m>» is a range, of which only the requirements that exist count.
+one of the roadmap, and «da R<n> a R<m>» is a range, of which only the requirements that exist count. The requirements can
+be in several projects: the work happens in the one that holds the most of them.
 """
 
 import re
 import subprocess
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +23,7 @@ TASK_COLUMN = "Task"
 TASK_ID_PATTERN = re.compile(r"(?<![\w·])T\d+\b")
 PACKAGE_NAME = re.compile(r"([\w.-]+)/(\d+)")
 REQUIREMENT_ID = r"(?<![\w·])(?:([\w.-]+)·)?R(\d+)\b"
+MARKDOWN_LINK = re.compile(r"\[([^\[\]]*)\]\([^)]*\)")
 REQUIREMENT_MENTION = re.compile(rf"\b[Dd]a\s+{REQUIREMENT_ID}\s+a\s+{REQUIREMENT_ID}|{REQUIREMENT_ID}")
 
 
@@ -36,31 +39,78 @@ class TableRow:
 
 
 @dataclass(frozen=True)
+class PackageRequirement:
+    project_id: str
+    requirement_id: str
+    file_path: Path
+
+
+@dataclass(frozen=True)
 class WorkPackage:
+    """`project_id` is the project where the work happens, and where every task is written."""
     package_name: str
     roadmap_path: Path
     row_text: str
-    requirement_project: str
+    project_id: str
     project_root: Path
-    requirement_ids: tuple[str, ...]
-    requirement_files: tuple[Path, ...]
+    requirements: tuple[PackageRequirement, ...]
+    registered_roots: dict[str, Path]
+
+    @property
+    def roadmap_project(self) -> str:
+        return self.package_name.split("/")[0]
+
+    @property
+    def package_number(self) -> str:
+        return self.package_name.split("/")[1]
+
+    def requirement_name(self, requirement: PackageRequirement) -> str:
+        """`R<n>` in the project of the work, and `<project>·R<n>` in another one."""
+        is_own = requirement.project_id == self.project_id
+        return requirement.requirement_id if is_own else f"{requirement.project_id}·{requirement.requirement_id}"
+
+    @property
+    def requirement_names(self) -> tuple[str, ...]:
+        return tuple(map(self.requirement_name, self.requirements))
+
+    @property
+    def involved_projects(self) -> dict[str, Path]:
+        """The projects with the work, the roadmap and the requirements, by id, with their root."""
+        project_ids = [self.project_id, self.roadmap_project, *(found.project_id for found in self.requirements)]
+        return {project_id: self.registered_roots[project_id] for project_id in dict.fromkeys(project_ids)}
+
+    def requirements_by_file(self) -> dict[Path, list[PackageRequirement]]:
+        grouped: dict[Path, list[PackageRequirement]] = {}
+        for requirement in self.requirements:
+            grouped.setdefault(requirement.file_path, []).append(requirement)
+        return grouped
 
     def task_cells(self) -> dict[str, str]:
         """The Task cell of every requirement of the package, as it is now."""
-        return {
-            row.cells[ID_COLUMN]: row.cells.get(TASK_COLUMN, "") for file_path in self.requirement_files
+        cell_of_requirement = {
+            (file_path, row.cells[ID_COLUMN]): row.cells.get(TASK_COLUMN, "") for file_path in self.requirements_by_file()
             for row in requirement_rows(file_path.read_text(encoding="utf-8"))
-            if row.cells[ID_COLUMN] in self.requirement_ids
         }
+        return {self.requirement_name(found): cell_of_requirement.get((found.file_path, found.requirement_id), "")
+                for found in self.requirements}
 
     def uncommitted_files(self) -> list[str]:
-        """The files of the requirements with a change that nobody has committed."""
-        completed = subprocess.run(
-            ["git", "status", "--porcelain", "--", *map(str, self.requirement_files)],
-            cwd=self.project_root, capture_output=True, text=True)
-        if completed.returncode != 0:
-            raise InvalidWorkPackage(f"git cannot read {self.project_root}: {completed.stderr.strip()}")
-        return [status_line[3:] for status_line in completed.stdout.splitlines()]
+        """The files of the requirements with a change that nobody has committed. Those of another project have its id."""
+        changed_files = []
+        for file_path, (requirement, *_) in self.requirements_by_file().items():
+            project_root = self.registered_roots[requirement.project_id]
+            if has_uncommitted_change(file_path, project_root):
+                prefix = "" if requirement.project_id == self.project_id else f"{requirement.project_id}/"
+                changed_files.append(f"{prefix}{file_path.relative_to(project_root)}")
+        return changed_files
+
+
+def has_uncommitted_change(file_path: Path, project_root: Path) -> bool:
+    completed = subprocess.run(["git", "status", "--porcelain", "--", str(file_path)], cwd=project_root,
+                               capture_output=True, text=True)
+    if completed.returncode != 0:
+        raise InvalidWorkPackage(f"git cannot read {project_root}: {completed.stderr.strip()}")
+    return bool(completed.stdout.strip())
 
 
 def split_cells(line_text: str) -> list[str]:
@@ -106,23 +156,50 @@ def open_package(roadmap_text: str, package_number: str) -> dict[str, str]:
     return found_rows[0]
 
 
-def named_requirements(row_text: str, roadmap_project: str) -> tuple[set[tuple[str, int]], set[tuple[str, int]]]:
-    """The requirements that the row names one by one and those inside a range, as project and number."""
-    named_ids: set[tuple[str, int]] = set()
-    ranged_ids: set[tuple[str, int]] = set()
+RequirementKeys = dict[tuple[str, int], None]
+
+
+def named_requirements(row_text: str, roadmap_project: str) -> tuple[RequirementKeys, RequirementKeys]:
+    """The requirements that the row names one by one and those inside a range, as project and number, in its order."""
+    named_ids: RequirementKeys = {}
+    ranged_ids: RequirementKeys = {}
     last_project = roadmap_project
-    plain_text = re.sub(r"\]\([^)]*\)", "]", row_text).replace("`", "")
+    plain_text = MARKDOWN_LINK.sub(r"\1", row_text).replace("`", "")
     for mention in REQUIREMENT_MENTION.finditer(plain_text):
         first_project, first_number, final_project, final_number, single_project, single_number = mention.groups()
         last_project = first_project or single_project or last_project
         if single_number:
-            named_ids.add((last_project, int(single_number)))
+            named_ids[last_project, int(single_number)] = None
             continue
         if (final_project or last_project) != last_project:
             raise InvalidWorkPackage(f"a range of requirements goes from a project to another: {mention[0]}")
-        named_ids |= {(last_project, int(first_number)), (last_project, int(final_number))}
-        ranged_ids |= {(last_project, number) for number in range(int(first_number), int(final_number) + 1)}
-    return named_ids, ranged_ids - named_ids
+        named_ids |= {(last_project, int(first_number)): None, (last_project, int(final_number)): None}
+        ranged_ids |= {(last_project, number): None for number in range(int(first_number), int(final_number) + 1)}
+    return named_ids, {found_id: None for found_id in ranged_ids if found_id not in named_ids}
+
+
+def requirement_places(project_root: Path) -> dict[str, Path]:
+    """The file of every requirement of a project, by id."""
+    return {
+        row.cells[ID_COLUMN]: file_path for file_path in sorted((project_root / REQUIREMENTS_FOLDER).glob("*.md"))
+        for row in requirement_rows(file_path.read_text(encoding="utf-8"))
+    }
+
+
+def existing_requirements(
+    named_ids: RequirementKeys, ranged_ids: RequirementKeys, registered_roots: dict[str, Path]
+) -> list[PackageRequirement]:
+    """The requirements of the row, in its order. A named one that does not exist is an error, and one inside a range is
+    not."""
+    unknown_projects = sorted({project_id for project_id, _ in named_ids} - registered_roots.keys())
+    if unknown_projects:
+        raise InvalidWorkPackage(f"not in the registry: {', '.join(unknown_projects)}")
+    places = {project_id: requirement_places(registered_roots[project_id]) for project_id, _ in named_ids}
+    missing_ids = [f"{project_id}·R{number}" for project_id, number in named_ids if f"R{number}" not in places[project_id]]
+    if missing_ids:
+        raise InvalidWorkPackage(f"no requirement {', '.join(missing_ids)}")
+    return [PackageRequirement(project_id, f"R{number}", places[project_id][f"R{number}"])
+            for project_id, number in named_ids | ranged_ids if f"R{number}" in places[project_id]]
 
 
 def load_work_package(package_name: str, projects: dict[str, str]) -> WorkPackage:
@@ -131,9 +208,10 @@ def load_work_package(package_name: str, projects: dict[str, str]) -> WorkPackag
     if name_parts is None:
         raise InvalidWorkPackage("the name of a work package is <project of the roadmap>/<number of the work package>")
     roadmap_project, package_number = name_parts.groups()
-    if roadmap_project not in projects:
+    registered_roots = {project_id: Path(project_root).resolve() for project_id, project_root in projects.items()}
+    if roadmap_project not in registered_roots:
         raise InvalidWorkPackage(f"not in the registry: {roadmap_project}")
-    roadmap_path = Path(projects[roadmap_project]).resolve() / ROADMAP_PATH
+    roadmap_path = registered_roots[roadmap_project] / ROADMAP_PATH
     try:
         package_cells = open_package(roadmap_path.read_text(encoding="utf-8"), package_number)
     except OSError as error:
@@ -142,25 +220,12 @@ def load_work_package(package_name: str, projects: dict[str, str]) -> WorkPackag
     named_ids, ranged_ids = named_requirements(row_text, roadmap_project)
     if not named_ids:
         raise InvalidWorkPackage("the row names no requirement")
-    requirement_projects = sorted({project_id for project_id, _ in named_ids})
-    if len(requirement_projects) > 1:
-        raise InvalidWorkPackage(f"the requirements are in several projects: {', '.join(requirement_projects)}")
-    requirement_project = requirement_projects[0]
-    if requirement_project not in projects:
-        raise InvalidWorkPackage(f"not in the registry: {requirement_project}")
-    project_root = Path(projects[requirement_project]).resolve()
-    file_of_requirement = {
-        row.cells[ID_COLUMN]: file_path for file_path in sorted((project_root / REQUIREMENTS_FOLDER).glob("*.md"))
-        for row in requirement_rows(file_path.read_text(encoding="utf-8"))
-    }
-    missing_ids = [f"R{number}" for _, number in sorted(named_ids) if f"R{number}" not in file_of_requirement]
-    if missing_ids:
-        raise InvalidWorkPackage(f"{requirement_project} has no {', '.join(missing_ids)}")
-    requirement_ids = tuple(
-        f"R{number}" for _, number in sorted(named_ids | ranged_ids) if f"R{number}" in file_of_requirement)
-    requirement_files = tuple(sorted({file_of_requirement[requirement_id] for requirement_id in requirement_ids}))
-    return WorkPackage(package_name, roadmap_path, row_text, requirement_project, project_root, requirement_ids,
-                       requirement_files)
+    requirements = existing_requirements(named_ids, ranged_ids, registered_roots)
+    # `most_common` keeps the order of the row between projects with as many requirements
+    [(work_project, _)] = Counter(found.project_id for found in requirements).most_common(1)
+    requirements.sort(key=lambda found: (found.project_id != work_project, found.project_id, int(found.requirement_id[1:])))
+    return WorkPackage(package_name, roadmap_path, row_text, work_project, registered_roots[work_project],
+                       tuple(requirements), registered_roots)
 
 
 def architecture_texts(work_package: WorkPackage) -> dict[str, str]:
@@ -173,13 +238,13 @@ def architecture_texts(work_package: WorkPackage) -> dict[str, str]:
         if not file_path.is_file() or relative_path.is_relative_to(CHANGE_REQUESTS_FOLDER):
             continue
         file_text = file_path.read_bytes().decode("utf-8", errors="surrogateescape")
-        if file_path in work_package.requirement_files:
-            file_text = text_without_tasks(file_text, work_package.requirement_ids)
+        if found_requirements := work_package.requirements_by_file().get(file_path):
+            file_text = text_without_tasks(file_text, {found.requirement_id for found in found_requirements})
         texts[str(relative_path)] = file_text
     return texts
 
 
-def text_without_tasks(file_text: str, requirement_ids: tuple[str, ...]) -> str:
+def text_without_tasks(file_text: str, requirement_ids: set[str]) -> str:
     file_lines = file_text.splitlines()
     for row in requirement_rows(file_text):
         if row.cells[ID_COLUMN] in requirement_ids and TASK_COLUMN in row.cells:

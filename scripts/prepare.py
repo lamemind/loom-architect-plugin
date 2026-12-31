@@ -4,22 +4,32 @@
 Usage:
   prepare.py enqueue --projects <registry.json> --project-settings <path> --session-links <path>
                      --preflight-launcher <command> [--tasks-folder <path>] [--user-file <file>]
+                     [--vision <project>·AV<n> --approval-commit <sha>] [--note-file <file>]
                      [--shuttle-home <folder>] [--dry-run] <work package>
-  prepare.py run     <the same options, without the last two> <work package>
+  prepare.py run     <the same options, without the last two and with the text of the note> <work package>
 
 <work package> is `<project of the roadmap>/<number of the work package>`: the roadmap is `architecture/roadmap.md` of
-that project. --projects is the registry, a JSON file with the key `projects`, id -> root. The other paths start from the
-root of the project that holds the requirements, where the job works:
+that project. --projects is the registry, a JSON file with the key `projects`, id -> root. The job works in the project
+that holds the most requirements of the record and, when some hold as many, in the one of the first requirement that the
+record names. The other paths start from the root of that project:
 --project-settings  the JSON file with the key `permissionMode`. The preparation needs `auto`, because in the other modes
                     the commands that write a task ask a permission, and nobody is there to give it
 --session-links     the file that says which conversation manages another one (preflights.py)
 --tasks-folder      the folder of the task files, with the list `0-tasks.md`: `tasks` by default
 --preflight-launcher is the command that launches a preflight, whose interface preflights.py describes.
 
+--vision and --approval-commit name the approved part, whose delegated points and page are read at that commit, and
+--note-file holds what the agent must pay attention to (preparation_inputs.py). Without any of the three, the job takes
+those of the last preparation of the same work package.
+
 `enqueue` writes one job in the lane `default` of the queue of the shuttle: --shuttle-home, or $LOOM_SHUTTLE_HOME. It
-refuses, with the reason, a row that is not an open work package, a row without requirements or with requirements in
-several projects, a preparation that is already in the queue or running, and a project where the preparation cannot write.
---dry-run checks the same things and writes nothing.
+refuses, with the reason and writing nothing:
+- a row that is not an open work package, or that names no requirement or one that does not exist
+- a preparation of the same work package that is in the queue or running, or whose chat is still open
+- a project without the permission mode `auto` or without the list of the tasks
+- a file of the requirements with a change that is not committed
+- an approved part that the commit does not hold, and a note that cannot be read
+An open orchestrator does not hold the preparation back. --dry-run checks the same things and writes nothing.
 
 `run` is the job:
 
@@ -56,8 +66,7 @@ from activity_models import activity_setting  # noqa: E402
 from conversation import ConversationError  # noqa: E402
 from delegation import InvalidDelegation, load_projects  # noqa: E402
 from job_queue import (  # noqa: E402
-    WrongUsage, absolute_path, check_shuttle_home, project_permission_mode, slug_text, unfinished_jobs, utc_stamp,
-    write_job,
+    WrongUsage, absolute_path, check_shuttle_home, project_permission_mode, slug_text, utc_stamp, write_job,
 )
 from preflights import (  # noqa: E402
     PreflightEnd, PreflightError, PreflightRunner, SessionLinks, StopSignal, transcript_tokens,
@@ -65,6 +74,10 @@ from preflights import (  # noqa: E402
 from preparation_conversations import (  # noqa: E402
     JudgmentConversation, Verdict, WritingConversation, WrittenTasks, distinct_verdicts,
 )
+from preparation_inputs import (  # noqa: E402
+    NOTE_OPTION, PreparationInputs, add_input_options, approved_part, read_note,
+)
+from preparation_jobs import JOB_KIND, check_no_preparation, inherited_inputs  # noqa: E402
 from work_package import (  # noqa: E402
     InvalidWorkPackage, WorkPackage, architecture_texts, changed_paths, load_work_package, table_rows,
 )
@@ -88,30 +101,30 @@ def checked_package(arguments: argparse.Namespace) -> WorkPackage:
     project_root = work_package.project_root
     permission_mode = project_permission_mode(project_root, arguments.project_settings)
     if permission_mode != WRITING_PERMISSION_MODE:
-        raise InvalidWorkPackage(f"the permission mode of {work_package.requirement_project} is {permission_mode}, "
+        raise InvalidWorkPackage(f"the permission mode of {work_package.project_id} is {permission_mode}, "
                                  f"and the preparation needs {WRITING_PERMISSION_MODE}")
     if not (project_root / arguments.tasks_folder / TASK_LIST_NAME).is_file():
-        raise InvalidWorkPackage(f"{work_package.requirement_project} has no {arguments.tasks_folder / TASK_LIST_NAME}")
+        raise InvalidWorkPackage(f"{work_package.project_id} has no {arguments.tasks_folder / TASK_LIST_NAME}")
     uncommitted_files = work_package.uncommitted_files()
     if uncommitted_files:
         raise InvalidWorkPackage(f"not committed yet: {', '.join(uncommitted_files)}")
     return work_package
 
 
-def is_preparation(job: dict, package_name: str) -> bool:
-    command = job.get("command")
-    return (isinstance(command, list) and len(command) > 2 and command[1] == "run" and command[-1] == package_name
-            and Path(str(command[0])).name == Path(__file__).name)
+def requested_inputs(arguments: argparse.Namespace) -> PreparationInputs:
+    given_inputs = PreparationInputs(arguments.vision, arguments.approval_commit, read_note(arguments.note_file))
+    return given_inputs or inherited_inputs(arguments.shuttle_home, arguments.package_name)
 
 
 def enqueue_preparation(arguments: argparse.Namespace) -> int:
     check_shuttle_home(arguments.shuttle_home)
     work_package = checked_package(arguments)
     package_name = work_package.package_name
-    if any(is_preparation(job, package_name) for job in unfinished_jobs(arguments.shuttle_home)):
-        raise WrongUsage(f"the preparation of {package_name} is already in the queue or running")
+    check_no_preparation(arguments.shuttle_home, package_name)
+    inputs = requested_inputs(arguments)
+    architecture_part = approved_part(inputs, work_package.registered_roots)
     job_label = f"preparazione · {package_name}"
-    job_name = f"{utc_stamp()}-preparation-{slug_text(package_name)}"
+    job_name = f"{utc_stamp()}-{JOB_KIND}-{slug_text(package_name)}"
     if not arguments.dry_run:
         write_job(arguments.shuttle_home / "queue", job_name, {
             "kind": "command",
@@ -123,11 +136,16 @@ def enqueue_preparation(arguments: argparse.Namespace) -> int:
                 "--project-settings", arguments.project_settings, "--session-links", arguments.session_links,
                 "--preflight-launcher", arguments.preflight_launcher, "--tasks-folder", str(arguments.tasks_folder),
                 *(["--user-file", str(arguments.user_file)] if arguments.user_file else []),
-                package_name,
+                *inputs.job_arguments(), package_name,
             ],
             "label": job_label,
         })
-    print(f"{job_label}: {', '.join(work_package.requirement_ids)} in {work_package.requirement_project}")
+    print(f"{job_label}: {', '.join(work_package.requirement_names)} in {work_package.project_id}")
+    if architecture_part:
+        print(f"approved part: {architecture_part.vision_address} at {architecture_part.approval_commit}, "
+              f"{len(architecture_part.delegated_points)} delegated points")
+    if inputs.note_text:
+        print(f"note: {len(inputs.note_text.splitlines())} lines")
     print("valid (dry run)" if arguments.dry_run else f"enqueued as {job_name}")
     return 0
 # </editor-fold>
@@ -296,14 +314,17 @@ def parse_arguments() -> argparse.Namespace:
                                    metavar="PATH")
     package_arguments.add_argument("--user-file", type=absolute_path, metavar="FILE",
                                    help="the model and the effort that the user chose for the activities")
+    add_input_options(package_arguments)
     package_arguments.add_argument("package_name", metavar="work-package",
                                    help="<project of the roadmap>/<number of the work package>")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     enqueue_parser = commands.add_parser("enqueue", parents=[package_arguments])
     enqueue_parser.add_argument("--shuttle-home", type=absolute_path, default=os.environ.get("LOOM_SHUTTLE_HOME"))
+    enqueue_parser.add_argument("--note-file", type=absolute_path, metavar="FILE", help="what the agent must pay attention to")
     enqueue_parser.add_argument("--dry-run", action="store_true")
-    commands.add_parser("run", parents=[package_arguments])
+    run_parser = commands.add_parser("run", parents=[package_arguments])
+    run_parser.add_argument(NOTE_OPTION, default="", metavar="TEXT")
     return parser.parse_args()
 
 
