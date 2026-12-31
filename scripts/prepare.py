@@ -84,7 +84,7 @@ from preparation_jobs import (  # noqa: E402
     JOB_KIND, PLAN_OPTION, check_no_preparation, inherited_inputs, recorded_runs, write_run_record,
 )
 from preparation_outcome import PreparationState  # noqa: E402
-from preparation_tokens import PreflightTokens  # noqa: E402
+from preparation_tokens import PreflightTokens, transcript_tokens  # noqa: E402
 from prepared_work import PreparedWork, questions_of_chats, read_prepared_work  # noqa: E402
 from project_files import Project  # noqa: E402
 from repository_file import FormRefused, InvalidRequest, RequestChanged  # noqa: E402
@@ -220,7 +220,9 @@ class Preparation:
         """Nothing when a preflight does not say its tokens: a part of the sum would look like the whole."""
         preflight_tokens = self.preflight_tokens.spent_on({task.task_id for task in prepared_work.tasks})
         if preflight_tokens is not None:
-            write_spent_tokens(str(self.run_folder), self.agent.spent_tokens + preflight_tokens)
+            # the result of a process that waited for a command in the background has the tokens of its last answer only
+            agent_tokens = transcript_tokens(self.agent.session_id) or self.agent.spent_tokens
+            write_spent_tokens(str(self.run_folder), agent_tokens + preflight_tokens)
 
     def final_line(self, prepared_work: PreparedWork) -> str:
         question_count = self.question_count()

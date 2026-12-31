@@ -13,7 +13,7 @@ from project_files import read_text
 
 
 def transcript_tokens(session_id: str) -> int | None:
-    """The tokens of a conversation that another program launched; None when its transcript has no answer."""
+    """The tokens of every answer of a conversation; None when its transcript has no answer."""
     usage_of_message = {}
     for record in answer_records(session_id):  # from the last one, and an answer with several blocks has several records
         usage_of_message.setdefault(record["message"].get("id"), record["message"].get("usage") or {})

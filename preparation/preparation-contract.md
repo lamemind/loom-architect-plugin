@@ -22,6 +22,12 @@ Il primo messaggio contiene questo contratto e, sotto il titolo «Il lavoro», i
 
 **Non inventare la risposta a una domanda `blocking`**, nemmeno quando una risposta è più probabile delle altre, quando il codice la suggerisce o quando un altro progetto l'ha già adottata. Ogni altra domanda ha la tua risposta, scritta nella task come «scelta di chi esegue».
 
+**La soglia vale anche per le scelte che prendi mentre scrivi le task**, e non soltanto per le domande dei preflight. Prima di scrivere «scelta di chi esegue» verifica le tre condizioni:
+
+- **un formato è interno, e quindi delegato, quando viene letto e scritto soltanto dai programmi di questo lavoro**
+- **dove si trova e com'è fatto un testo che l'umano scrive, o che un altro componente legge**, cambia ciò che l'umano o il componente deve fare. È la terza condizione, anche quando il codice da correggere sarebbe poco
+- **rimandare la scelta a un preflight** non la rende delegata: un preflight la riporta a te
+
 Le azioni riservate all'umano sono quelle che i suoi business principle elencano. Un'azione riservata che serve soltanto durante l'esecuzione viene scritta nella task, e non ferma la preparazione.
 
 ## Le regole
