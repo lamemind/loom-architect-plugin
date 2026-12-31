@@ -41,7 +41,7 @@ An open orchestrator does not hold the preparation back. --dry-run checks the sa
 3. when the files say that something is missing and no question waits for the human, the same conversation receives once
    the list of what is missing (prepared_work.py)
 
-The last line names the outcome, which comes from the files, the epic, the tasks and the number of the questions:
+The last line names the outcome, which comes from the files (preparation_outcome.py), the epic, the tasks and the number of the questions:
 - `waiting`     at least one question waits for the answer of the human, in the chat of the preparation
 - `prepared`    every requirement has a task, every preflight has ended and, with an epic, its plan passes the check
 - `incomplete`  something is missing, and the line names it
@@ -80,9 +80,12 @@ from preparation_agent import PERMISSION_MODE, PreparationAgent, contract_text, 
 from preparation_inputs import (  # noqa: E402
     NOTE_OPTION, PreparationInputs, add_input_options, approved_part, read_note,
 )
-from preparation_jobs import JOB_KIND, check_no_preparation, inherited_inputs, write_run_record  # noqa: E402
+from preparation_jobs import (  # noqa: E402
+    JOB_KIND, PLAN_OPTION, check_no_preparation, inherited_inputs, recorded_runs, write_run_record,
+)
+from preparation_outcome import PreparationState  # noqa: E402
 from preparation_tokens import PreflightTokens  # noqa: E402
-from prepared_work import PreparedWork, questions_of_chat, read_prepared_work  # noqa: E402
+from prepared_work import PreparedWork, questions_of_chats, read_prepared_work  # noqa: E402
 from project_files import Project  # noqa: E402
 from repository_file import FormRefused, InvalidRequest, RequestChanged  # noqa: E402
 from task_cells import TaskCells  # noqa: E402
@@ -139,7 +142,7 @@ def enqueue_preparation(arguments: argparse.Namespace) -> int:
             "command": [
                 str(Path(__file__).resolve()), "run", "--projects", str(arguments.projects),
                 "--project-settings", arguments.project_settings, "--session-links", arguments.session_links,
-                "--plan-check", arguments.plan_check,
+                PLAN_OPTION, arguments.plan_check,
                 *(["--user-file", str(arguments.user_file)] if arguments.user_file else []),
                 *inputs.job_arguments(), package_name,
             ],
@@ -196,7 +199,9 @@ class Preparation:
         return read_prepared_work(self.work_package, self.arguments.plan_check)
 
     def question_count(self) -> int:
-        return len(questions_of_chat(self.work_package, self.agent.session_id))
+        """The questions of an earlier chat count too, because the list of what waits for the human shows them."""
+        package_runs = recorded_runs(self.run_folder.parent)[self.work_package.package_name]
+        return len(questions_of_chats(self.work_package, {package_run.chat_id for package_run in package_runs}))
 
     def correctable_faults(self) -> list[str]:
         if self.question_count():
@@ -219,18 +224,15 @@ class Preparation:
 
     def final_line(self, prepared_work: PreparedWork) -> str:
         question_count = self.question_count()
-        outcome = "waiting" if question_count else "prepared" if prepared_work.is_complete else "incomplete"
-        missing_parts = list(prepared_work.missing_parts)
-        if self.failure_text:
-            missing_parts.insert(0, "la conversazione si è interrotta")
+        state = PreparationState(question_count > 0, bool(self.failure_text), prepared_work)
         line_parts = [
-            f"{outcome}  {self.work_package.package_name}",
+            f"{state.outcome}  {self.work_package.package_name}",
             f"epic: {prepared_work.epic.task_id if prepared_work.epic else '-'}",
             f"tasks: {', '.join(task.task_id for task in prepared_work.tasks) or '-'}",
             f"questions: {question_count}",
         ]
-        if missing_parts and not prepared_work.is_complete:
-            line_parts.append(f"missing: {'; '.join(missing_parts)}")
+        if state.missing_parts:
+            line_parts.append(f"missing: {'; '.join(state.missing_parts)}")
         if prepared_work.unrecorded_ids:
             reason = "it has uncommitted changes" if self.is_roadmap_changing() else "nobody has written them"
             line_parts.append(f"not in the roadmap, {reason}: {', '.join(prepared_work.unrecorded_ids)}")
@@ -310,7 +312,7 @@ def parse_arguments() -> argparse.Namespace:
     package_arguments = argparse.ArgumentParser(add_help=False, parents=[record_arguments])
     package_arguments.add_argument("--project-settings", type=relative_path, required=True, metavar="PATH")
     package_arguments.add_argument("--session-links", type=relative_path, required=True, metavar="PATH")
-    package_arguments.add_argument("--plan-check", required=True, metavar="PROGRAM")
+    package_arguments.add_argument(PLAN_OPTION, required=True, metavar="PROGRAM")
     package_arguments.add_argument("--user-file", type=absolute_path, metavar="FILE",
                                    help="the model and the effort that the user chose for the activities")
     add_input_options(package_arguments)

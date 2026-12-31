@@ -7,7 +7,9 @@ ended, `🟢` one that is ready, and the other values one whose work has begun.
 """
 
 import re
+from collections.abc import Set
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 from awaiting_entries import AwaitingEntry, task_question_entries
@@ -50,15 +52,33 @@ class PreparedTask:
 
 @dataclass(frozen=True)
 class PreparedWork:
-    """`missing_parts` are the reasons why the work cannot start, in the words that the agent and the human read."""
+    """`task_faults` are what the tasks lack, without the plan of the epic."""
     epic: PreparedTask | None
     tasks: tuple[PreparedTask, ...]
-    missing_parts: tuple[str, ...]
+    task_faults: tuple[str, ...]
     unrecorded_ids: tuple[str, ...]
+    plan_program: str
+    project_root: Path
+
+    @cached_property
+    def missing_parts(self) -> tuple[str, ...]:
+        """Why the work cannot start, in the words that the agent and the human read. The check of the plan is a program,
+        and it runs only for whoever asks."""
+        found_fault = plan_fault(self.plan_program, self.project_root, self.epic.task_id) if self.epic else ""
+        return (*self.task_faults, *([found_fault] if found_fault else []))
 
     @property
     def is_complete(self) -> bool:
         return not self.missing_parts
+
+    @property
+    def has_begun(self) -> bool:
+        return any(task.has_begun for task in self.tasks)
+
+    @property
+    def subject(self) -> PreparedTask | None:
+        """The task that stands for the whole work: the epic, or the first task when there is none."""
+        return self.epic or next(iter(self.tasks), None)
 
 
 class TaskReader:
@@ -102,19 +122,17 @@ def read_prepared_work(work_package: WorkPackage, plan_program: str) -> Prepared
             found_tasks[parent_id] = parent_task
     epic = next((task for task in found_tasks.values() if task.is_epic), None)
     tasks = tuple(sorted((task for task in found_tasks.values() if not task.is_epic), key=lambda task: int(task.task_id[1:])))
-    missing_parts = [missing_requirement_text(requirement_name, task_ids)
-                     for requirement_name, task_ids in tasks_of_requirement.items()
-                     if not any(task.task_id in task_ids for task in tasks)]
-    missing_parts += [f"il preflight di {task.task_id} è da concludere" for task in tasks if not task.is_preflight_done]
+    task_faults = [missing_requirement_text(requirement_name, task_ids)
+                   for requirement_name, task_ids in tasks_of_requirement.items()
+                   if not any(task.task_id in task_ids for task in tasks)]
+    task_faults += [f"il preflight di {task.task_id} è da concludere" for task in tasks if not task.is_preflight_done]
     if epic is None and len(tasks) > 1:
-        missing_parts.append("manca l'epica che riunisce le task, e quindi il piano")
-    if epic is not None and (found_fault := plan_fault(plan_program, work_package.project_root, epic.task_id)):
-        missing_parts.append(found_fault)
-    if not tasks and not missing_parts:
-        missing_parts.append("nessuna task")
+        task_faults.append("manca l'epica che riunisce le task, e quindi il piano")
+    if not tasks and not task_faults:
+        task_faults.append("nessuna task")
     written_ids = [task.task_id for task in (*([epic] if epic else []), *tasks)]
     unrecorded_ids = tuple(task_id for task_id in written_ids if task_id not in recorded_ids)
-    return PreparedWork(epic, tasks, tuple(missing_parts), unrecorded_ids)
+    return PreparedWork(epic, tasks, tuple(task_faults), unrecorded_ids, plan_program, work_package.project_root)
 
 
 def missing_requirement_text(requirement_name: str, task_ids: list[str]) -> str:
@@ -124,7 +142,7 @@ def missing_requirement_text(requirement_name: str, task_ids: list[str]) -> str:
             "roadmap o il numero del work package nella Description")
 
 
-def questions_of_chat(work_package: WorkPackage, chat_id: str) -> list[AwaitingEntry]:
-    """The questions that the chat has written in the files of the work, and that wait for the human."""
+def questions_of_chats(work_package: WorkPackage, chat_ids: Set[str]) -> list[AwaitingEntry]:
+    """The questions that these chats have written in the files of the work, and that wait for the human."""
     found_entries = task_question_entries(Project(work_package.project_id, work_package.project_root), FileReader())
-    return [entry for entry in found_entries if entry.chat == chat_id]
+    return [entry for entry in found_entries if entry.chat in chat_ids]

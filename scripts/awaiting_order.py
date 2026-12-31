@@ -53,8 +53,10 @@ class NamedObjects:
 def with_stopped_work(entry: AwaitingEntry, named_objects: NamedObjects) -> AwaitingEntry:
     if entry.kind in (DRAFT, OPEN_QUESTION):
         entry = replace(entry, blocks=", ".join(named_objects.packages_naming(entry)) or None)
-    # a question of a task and the kill switch stop a work by themselves, also when the file does not say which one
-    return replace(entry, stops_work=entry.kind in (TASK_QUESTION, KILL_SWITCH) or entry.blocks is not None)
+    # a question of a task and the kill switch stop a work by themselves, also when the file does not say which one. The
+    # outcome of a preparation has the same kind and no id of a question: the work has not begun, and nothing stops
+    is_asked_question = entry.kind == TASK_QUESTION and entry.question_id is not None
+    return replace(entry, stops_work=is_asked_question or entry.kind == KILL_SWITCH or entry.blocks is not None)
 
 
 def group_rank(entry: AwaitingEntry) -> int:

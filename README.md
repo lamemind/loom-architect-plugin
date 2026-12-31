@@ -84,12 +84,13 @@ loom-architect-plugin/scripts/framework.py index
 loom-architect-plugin/scripts/awaiting-human.py [--projects <registry.json>] [--shuttle-home <shuttle-folder>]
 ```
 
-**Il comando stampa in un elenco solo ciò che aspetta l'umano in tutti i progetti del registro.** Legge soltanto file, non avvia nessun modello e non modifica niente. L'elenco contiene:
+**Il comando stampa in un elenco solo ciò che aspetta l'umano in tutti i progetti del registro.** Non avvia nessun modello e non modifica niente. L'elenco contiene:
 
 - le domande della sezione `## Awaiting Answer` dei task file
 - le change request e le Request con una proposta, cioè con lo stato `proposed`. Per una Request è la proposta di uno scarto, oppure una proposta scritta prima delle Vision
 - i draft e le open question aperte. Una Vision `draft` con la sezione `## I punti` compare soltanto quando ha una pagina da approvare, cioè un file `.html` in `architecture/views/<slug>/`, dove lo slug è quello del file della Vision, senza `AV<n>-`
 - il kill switch dello shuttle, quando è presente
+- le preparazioni dei work package ancora aperti, quando il lavoro è pronto da avviare oppure la preparazione si è fermata (§La preparazione di un work package)
 
 Senza `--projects` il comando cerca il registro nella cartella di Claude Code. Senza `--shuttle-home` vale la variabile `LOOM_SHUTTLE_HOME`, e senza la variabile la cartella `shuttle` accanto al registro.
 
@@ -99,8 +100,8 @@ L'output ha la forma `{"entries": [...], "unreadable": [...]}`. Ogni voce ha que
 | --- | --- |
 | `kind` | `task-question`, `change-request`, `request`, `open-question`, `draft` oppure `kill-switch` |
 | `project`, `path` | l'id del progetto e il file, dalla root del progetto. Per il kill switch `project` vale `null` e il path è assoluto |
-| `object_id`, `question_id` | l'id dell'oggetto, e quello della domanda dentro la sua task |
-| `question` | che cosa viene chiesto: la domanda, il titolo dell'oggetto, le parole della Request oppure il motivo del kill switch. Un draft aspetta l'approvazione |
+| `object_id`, `question_id` | l'id dell'oggetto, e quello della domanda dentro la sua task. Il secondo vale `null` per l'esito di una preparazione |
+| `question` | che cosa viene chiesto: la domanda, il titolo dell'oggetto, le parole della Request oppure il motivo del kill switch. Un draft aspetta l'approvazione. Per una preparazione è il comando che avvia il lavoro, oppure i motivi dell'arresto |
 | `recommendation` | la raccomandazione della domanda, l'esito e la sintesi della proposta, oppure il default della open question |
 | `stops_work`, `blocks` | se la voce ferma un lavoro, e quale |
 | `moment` | il momento che il triage ha assegnato alla proposta |
@@ -240,6 +241,18 @@ prepared  <project>/<number>  epic: T4  tasks: T5, T6  questions: 0
 | `prepared` | ogni requirement ha una task, ogni preflight è concluso e, con un'epica, il piano è committato e supera il proprio controllo |
 | `incomplete` | manca qualcosa, che la riga elenca dopo `missing` |
 | `skipped` | il record non può più essere preparato, per uno dei motivi elencati sopra |
+
+**L'umano trova l'esito anche fra ciò che lo aspetta** (§Ciò che aspetta l'umano), calcolato con la stessa regola di `scripts/preparation_outcome.py`. Vale la prima condizione vera:
+
+| Condizione | Voce |
+| --- | --- |
+| il job è in coda o in corso, oppure la chat della preparazione ha un turno in corso | nessuna |
+| una domanda della preparazione aspetta la risposta | la domanda, che ferma il lavoro |
+| un run di una task è partito | nessuna |
+| la preparazione è completa | «Pronta da avviare», con il comando di `preparation/start-commands.json` |
+| in ogni altro caso | «Preparazione ferma», con tutti i motivi |
+
+Le ultime due voci riguardano l'epica, oppure la task quando è una sola. Hanno la specie `task-question`, contengono la chat della preparazione e non fermano un lavoro. Le domande dei preflight che l'agente guida non compaiono, perché risponde l'agente. Una preparazione che si ferma prima di scrivere una task compare soltanto fra le esecuzioni dello shuttle.
 
 La riga nomina anche la roadmap che non è stata aggiornata, e i file di `architecture/` cambiati durante il lavoro che la preparazione non può modificare, in ogni progetto coinvolto. Il comando non sa chi li ha cambiati, perché altre session lavorano negli stessi progetti.
 

@@ -5,6 +5,7 @@ version has no such file.
 """
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 from job_queue import read_json_object, slug_text, unfinished_jobs
@@ -17,6 +18,53 @@ JOB_KIND = "preparation"
 RUN_RECORD = "preparation.json"
 CHAT_FIELD = "chat"
 PACKAGE_FIELD = "workPackage"
+PLAN_OPTION = "--plan-check"
+WORKED_STATUSES = ("running", "done")
+
+
+@dataclass(frozen=True)
+class PreparationRun:
+    """A preparation that started, from the folder of its run."""
+    run_folder: Path
+    chat_id: str
+
+    @property
+    def job(self) -> dict:
+        return read_json_object(self.run_folder / "job.json")
+
+    @property
+    def run_state(self) -> dict:
+        return read_json_object(self.run_folder / "run.json")
+
+    @property
+    def project_root(self) -> str:
+        return str(self.job.get("cwd"))
+
+    @property
+    def plan_program(self) -> str:
+        """The program that the job received; empty without it, and then the check of the plan says that it cannot run."""
+        command = list(map(str, self.job.get("command") or []))
+        return command[command.index(PLAN_OPTION) + 1] if PLAN_OPTION in command[:-1] else ""
+
+    @property
+    def is_interrupted(self) -> bool:
+        return self.run_state.get("status") not in WORKED_STATUSES
+
+    @property
+    def end_time(self) -> str:
+        return str(self.run_state.get("ended_at") or "")
+
+
+def recorded_runs(runs_folder: Path) -> dict[str, list[PreparationRun]]:
+    """The preparations that wrote their record, by work package and from the first: the names of the folders begin with
+    the time of the job."""
+    found_runs: dict[str, list[PreparationRun]] = {}
+    for record_path in sorted(runs_folder.glob(f"*/{RUN_RECORD}")):
+        run_record = read_json_object(record_path)
+        if isinstance(run_record.get(CHAT_FIELD), str) and isinstance(run_record.get(PACKAGE_FIELD), str):
+            found_runs.setdefault(run_record[PACKAGE_FIELD], []).append(
+                PreparationRun(record_path.parent, run_record[CHAT_FIELD]))
+    return found_runs
 
 
 def is_preparation(job: dict, package_name: str) -> bool:
