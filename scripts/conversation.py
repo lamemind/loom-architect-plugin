@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 
-from activity_models import ModelSetting
+from activity_models import ModelSetting, answer_records
 
 READING_TOOLS = "Read,Grep,Glob,Bash"
 USAGE_FIELDS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
@@ -41,8 +41,17 @@ def usage_tokens(usage: dict) -> int:
     return sum(usage.get(field_name) or 0 for field_name in USAGE_FIELDS)
 
 
-def run_turn(command: list[str], message_text: str, folder: Path, environment: dict[str, str]) -> Turn:
+def transcript_tokens(session_id: str) -> int | None:
+    """The tokens of every answer of a conversation; None when its transcript has no answer."""
+    usage_of_message = {}
+    for record in answer_records(session_id):  # from the last one, and an answer with several blocks has several records
+        usage_of_message.setdefault(record["message"].get("id"), record["message"].get("usage") or {})
+    return sum(map(usage_tokens, usage_of_message.values())) if usage_of_message else None
+
+
+def run_turn(session_id: str, command: list[str], message_text: str, folder: Path, environment: dict[str, str]) -> Turn:
     """Sends a message on the input of `claude -p`; ConversationError when the output has no result."""
+    earlier_tokens = transcript_tokens(session_id) or 0  # a resumed conversation has the answers of its other turns
     try:
         completed = subprocess.run(command, input=message_text, text=True, capture_output=True, cwd=folder,
                                    env=environment)
@@ -50,10 +59,12 @@ def run_turn(command: list[str], message_text: str, folder: Path, environment: d
         raise ConversationError(f"claude did not start: {error}") from None
     try:
         result = json.loads(completed.stdout, parse_float=Decimal)
-        spent_tokens = usage_tokens(result["usage"])
+        reported_tokens = usage_tokens(result["usage"])
     except (ValueError, KeyError, TypeError, AttributeError):
         raise ConversationError(f"claude exited {completed.returncode} without a result: "
                                 f"{(completed.stderr or completed.stdout).strip()[-500:]}") from None
+    # after a wait for a command in the background the result has the tokens of the last answer only
+    spent_tokens = max(reported_tokens, (transcript_tokens(session_id) or 0) - earlier_tokens)
     return Turn(result, spent_tokens, completed.returncode != 0 or bool(result.get("is_error")))
 
 
@@ -105,7 +116,8 @@ class Conversation:
         session_option = "--resume" if self.is_started else "--session-id"
         self.is_started = True
         command = ["claude", "-p", session_option, self.session_id, *self.shared_options, *turn_options]
-        turn = run_turn(command, message_text, self.project_root, {**os.environ, **self.turn_environment})
+        turn = run_turn(self.session_id, command, message_text, self.project_root,
+                        {**os.environ, **self.turn_environment})
         self.spent_tokens += turn.spent_tokens
         return turn.checked_result()
 

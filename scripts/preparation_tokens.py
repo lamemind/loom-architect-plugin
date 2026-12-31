@@ -7,17 +7,8 @@ The conversations on a task of the work that the file did not name before the jo
 import json
 from pathlib import Path
 
-from activity_models import answer_records
-from conversation import usage_tokens
+from conversation import transcript_tokens
 from project_files import read_text
-
-
-def transcript_tokens(session_id: str) -> int | None:
-    """The tokens of every answer of a conversation; None when its transcript has no answer."""
-    usage_of_message = {}
-    for record in answer_records(session_id):  # from the last one, and an answer with several blocks has several records
-        usage_of_message.setdefault(record["message"].get("id"), record["message"].get("usage") or {})
-    return sum(map(usage_tokens, usage_of_message.values())) if usage_of_message else None
 
 
 class PreflightTokens:

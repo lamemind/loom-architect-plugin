@@ -32,7 +32,7 @@ def answer_conversation(
     """The decision on the proposal, in a turn without the human: what would ask a permission is denied."""
     command = ["claude", "-p", "--resume", session_id, *setting.launch_options(), "--output-format", "json",
                "--permission-mode", permission_mode, "--permission-prompts", "none"]
-    return run_turn(command, message_text, project_root, dict(os.environ))
+    return run_turn(session_id, command, message_text, project_root, dict(os.environ))
 
 
 def timing_schemas(themes: Sequence[str], open_packages: Sequence[str]) -> dict[str, dict]:
