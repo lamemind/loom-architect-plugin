@@ -242,6 +242,10 @@ prepared  <project>/<number>  epic: T4  tasks: T5, T6  questions: 0
 | `incomplete` | manca qualcosa, che la riga elenca dopo `missing` |
 | `skipped` | il record non può più essere preparato, per uno dei motivi elencati sopra |
 
+**L'umano risponde alle domande nella chat della preparazione**, quando il job è già terminato. La risposta vale come direttiva: l'agente aggiorna gli oggetti di `architecture/` che la risposta cambia, con il loro ADR, poi le task, conclude i preflight sospesi e committa il piano. Questa parte del lavoro si svolge fuori dallo shuttle, quindi l'ultima riga del job resta `waiting`, e l'esito aggiornato si legge soltanto nell'elenco.
+
+**Un nuovo lancio riprende il lavoro già scritto**: l'agente ritrova l'epica e le task dalle celle Task, e il contratto gli prescrive di non duplicarle e di non ripetere i preflight conclusi. Il job non riconosce un'epica o una task duplicata.
+
 **L'umano trova l'esito anche fra ciò che lo aspetta** (§Ciò che aspetta l'umano), calcolato con la stessa regola di `scripts/preparation_outcome.py`. Vale la prima condizione vera:
 
 | Condizione | Voce |
