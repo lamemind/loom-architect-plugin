@@ -14,7 +14,7 @@ from pathlib import Path
 from change_request import section_text
 from repository_file import InvalidRequest
 from vision_points import named_requests
-from work_package import ID_COLUMN, REQUIREMENTS_FOLDER, TASK_COLUMN, requirement_rows, split_cells
+from work_package import ID_COLUMN, REQUIREMENTS_FOLDER, TASK_COLUMN, TableRow, requirement_rows, split_cells
 from work_request import CELL_BORDER, reason_cell, section_bounds
 
 TEXT_COLUMN = "Requirement"
@@ -219,6 +219,11 @@ def with_cells(file_text: str, requirement_id: str, changed_cells: dict[str, str
     row = next((row for row in requirement_rows(file_text) if row.cells[ID_COLUMN] == requirement_id), None)
     if row is None:
         raise InvalidRequest(f"no requirement {requirement_id}")
+    return with_row_cells(file_text, row, changed_cells)
+
+
+def with_row_cells(file_text: str, row: TableRow, changed_cells: dict[str, str]) -> str:
+    """The file with some cells of a row of a table changed, by the name of their column."""
     file_lines = file_text.split("\n")
     raw_cells = CELL_BORDER.split(file_lines[row.line_number].strip())[1:-1]
     column_names = list(row.cells)

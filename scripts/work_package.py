@@ -20,7 +20,7 @@ REQUIREMENTS_FOLDER = ARCHITECTURE_FOLDER / "requirements"
 CHANGE_REQUESTS_FOLDER = ARCHITECTURE_FOLDER / "change-requests"
 ID_COLUMN = "Id"
 TASK_COLUMN = "Task"
-TASK_ID_PATTERN = re.compile(r"(?<![\w·])T\d+\b")
+TASK_MENTION = re.compile(r"(?<![\w·])(?:([\w.-]+)·)?(T\d+)\b")
 PACKAGE_NAME = re.compile(r"([\w.-]+)/(\d+)")
 REQUIREMENT_ID = r"(?<![\w·])(?:([\w.-]+)·)?R(\d+)\b"
 MARKDOWN_LINK = re.compile(r"\[([^\[\]]*)\]\([^)]*\)")
@@ -79,19 +79,28 @@ class WorkPackage:
         project_ids = [self.project_id, self.roadmap_project, *(found.project_id for found in self.requirements)]
         return {project_id: self.registered_roots[project_id] for project_id in dict.fromkeys(project_ids)}
 
+    def record_cell(self) -> str:
+        """The Task cell of the record, as it is now; empty when the record is no longer there."""
+        try:
+            package_row = open_package(self.roadmap_path.read_text(encoding="utf-8"), self.package_number)
+        except (InvalidWorkPackage, OSError):
+            return ""
+        return package_row.cells.get(TASK_COLUMN, "")
+
     def requirements_by_file(self) -> dict[Path, list[PackageRequirement]]:
         grouped: dict[Path, list[PackageRequirement]] = {}
         for requirement in self.requirements:
             grouped.setdefault(requirement.file_path, []).append(requirement)
         return grouped
 
-    def task_cells(self) -> dict[str, str]:
-        """The Task cell of every requirement of the package, as it is now."""
+    def tasks_of_requirement(self) -> dict[str, list[str]]:
+        """The tasks of the project of the work in the Task cell of every requirement, as it is now."""
         cell_of_requirement = {
             (file_path, row.cells[ID_COLUMN]): row.cells.get(TASK_COLUMN, "") for file_path in self.requirements_by_file()
             for row in requirement_rows(file_path.read_text(encoding="utf-8"))
         }
-        return {self.requirement_name(found): cell_of_requirement.get((found.file_path, found.requirement_id), "")
+        return {self.requirement_name(found): named_tasks(
+                    cell_of_requirement.get((found.file_path, found.requirement_id), ""), found.project_id, self.project_id)
                 for found in self.requirements}
 
     def uncommitted_files(self) -> list[str]:
@@ -135,25 +144,35 @@ def requirement_rows(markdown_text: str) -> Iterator[TableRow]:
     return (row for row in table_rows(markdown_text) if re.fullmatch(r"R\d+", row.cells.get(ID_COLUMN, "")))
 
 
-def numbered_packages(roadmap_text: str) -> Iterator[tuple[str, dict[str, str]]]:
-    """The number of every open work package, which its first cell begins with, and its cells."""
-    _, _, following_text = roadmap_text.partition(f"\n{OPEN_PACKAGES_HEADING}\n")
+def numbered_rows(roadmap_text: str) -> Iterator[tuple[str, TableRow]]:
+    """The number of every open work package, which its first cell begins with, and its row."""
+    previous_text, _, following_text = f"\n{roadmap_text}".partition(f"\n{OPEN_PACKAGES_HEADING}\n")
     section_text = re.split(r"^## ", following_text, maxsplit=1, flags=re.M)[0]
+    first_line = previous_text.count("\n") + 1
     for row in table_rows(section_text):
         if first_number := re.match(r"\d+", next(iter(row.cells.values()), "")):
-            yield first_number[0], row.cells
+            yield first_number[0], TableRow(first_line + row.line_number, row.cells)
+
+
+def numbered_packages(roadmap_text: str) -> Iterator[tuple[str, dict[str, str]]]:
+    return ((package_number, row.cells) for package_number, row in numbered_rows(roadmap_text))
 
 
 def open_package_numbers(roadmap_text: str) -> list[str]:
     return [package_number for package_number, _ in numbered_packages(roadmap_text)]
 
 
-def open_package(roadmap_text: str, package_number: str) -> dict[str, str]:
-    """The cells of the open work package with this number."""
-    found_rows = [cells for found_number, cells in numbered_packages(roadmap_text) if found_number == package_number]
+def open_package(roadmap_text: str, package_number: str) -> TableRow:
+    """The row of the open work package with this number."""
+    found_rows = [row for found_number, row in numbered_rows(roadmap_text) if found_number == package_number]
     if len(found_rows) != 1:
         raise InvalidWorkPackage(f"{len(found_rows)} open work packages of the roadmap have the number {package_number}")
     return found_rows[0]
+
+
+def named_tasks(cell_text: str, cell_project: str, task_project: str) -> list[str]:
+    """The ids of the tasks of a project in a cell: an id without a project has the one of the file of the cell."""
+    return [task_id for project_id, task_id in TASK_MENTION.findall(cell_text) if (project_id or cell_project) == task_project]
 
 
 RequirementKeys = dict[tuple[str, int], None]
@@ -213,7 +232,7 @@ def load_work_package(package_name: str, projects: dict[str, str]) -> WorkPackag
         raise InvalidWorkPackage(f"not in the registry: {roadmap_project}")
     roadmap_path = registered_roots[roadmap_project] / ROADMAP_PATH
     try:
-        package_cells = open_package(roadmap_path.read_text(encoding="utf-8"), package_number)
+        package_cells = open_package(roadmap_path.read_text(encoding="utf-8"), package_number).cells
     except OSError as error:
         raise InvalidWorkPackage(f"the roadmap cannot be read: {error}") from None
     row_text = "\n".join(f"- {column_name}: {cell_text}" for column_name, cell_text in package_cells.items())
@@ -229,25 +248,35 @@ def load_work_package(package_name: str, projects: dict[str, str]) -> WorkPackag
 
 
 def architecture_texts(work_package: WorkPackage) -> dict[str, str]:
-    """The files of `architecture/` that the preparation must leave as they are, by path. The change requests are left
-    out, and so is the Task cell of the requirements of the package."""
-    project_root = work_package.project_root
-    texts = {}
-    for file_path in sorted((project_root / ARCHITECTURE_FOLDER).rglob("*")):
-        relative_path = file_path.relative_to(project_root)
-        if not file_path.is_file() or relative_path.is_relative_to(CHANGE_REQUESTS_FOLDER):
-            continue
+    """The files of `architecture/` that the preparation must leave as they are, in every project of the work, by path from
+    the folder of the projects. The change requests are left out, and so are the Task cells that the preparation writes."""
+    return {
+        f"{project_id}/{file_path.relative_to(project_root)}": protected_text(work_package, file_path)
+        for project_id, project_root in work_package.involved_projects.items()
+        for file_path in sorted((project_root / ARCHITECTURE_FOLDER).rglob("*"))
+        if file_path.is_file() and not file_path.is_relative_to(project_root / CHANGE_REQUESTS_FOLDER)
+    }
+
+
+def protected_text(work_package: WorkPackage, file_path: Path) -> str:
+    try:
         file_text = file_path.read_bytes().decode("utf-8", errors="surrogateescape")
-        if found_requirements := work_package.requirements_by_file().get(file_path):
-            file_text = text_without_tasks(file_text, {found.requirement_id for found in found_requirements})
-        texts[str(relative_path)] = file_text
-    return texts
+    except FileNotFoundError:  # another session has just removed it
+        return ""
+    if file_path == work_package.roadmap_path:
+        return without_task_cells(file_text, [row for number, row in numbered_rows(file_text)
+                                              if number == work_package.package_number])
+    if found_requirements := work_package.requirements_by_file().get(file_path):
+        requirement_ids = {found.requirement_id for found in found_requirements}
+        return without_task_cells(file_text, [row for row in requirement_rows(file_text)
+                                              if row.cells[ID_COLUMN] in requirement_ids])
+    return file_text
 
 
-def text_without_tasks(file_text: str, requirement_ids: set[str]) -> str:
+def without_task_cells(file_text: str, cleared_rows: list[TableRow]) -> str:
     file_lines = file_text.splitlines()
-    for row in requirement_rows(file_text):
-        if row.cells[ID_COLUMN] in requirement_ids and TASK_COLUMN in row.cells:
+    for row in cleared_rows:
+        if TASK_COLUMN in row.cells:
             file_lines[row.line_number] = str({**row.cells, TASK_COLUMN: ""})
     return "\n".join(file_lines)
 

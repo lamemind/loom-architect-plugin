@@ -7,6 +7,7 @@ Usage:
                      [--vision <project>·AV<n> --approval-commit <sha>] [--note-file <file>]
                      [--shuttle-home <folder>] [--dry-run] <work package>
   prepare.py run     <the same options, without the last two and with the text of the note> <work package>
+  prepare.py record-tasks --projects <registry.json> [--epic T<n>] <work package> T<n>=<requirement>[,<requirement>...] ...
 
 <work package> is `<project of the roadmap>/<number of the work package>`: the roadmap is `architecture/roadmap.md` of
 that project. --projects is the registry, a JSON file with the key `projects`, id -> root. The job works in the project
@@ -32,15 +33,34 @@ refuses, with the reason and writing nothing:
 - a program of --plan-check that is not installed
 An open orchestrator does not hold the preparation back. --dry-run checks the same things and writes nothing.
 
-`run` is the job: one conversation, which receives the contract of the preparation and does the whole work
-(preparation_agent.py). A row that can no longer be prepared ends the job with the last line `skipped`.
+`run` is the job:
+
+1. a row that can no longer be prepared ends the job: `skipped`
+2. one conversation receives the contract of the preparation and does the whole work (preparation_agent.py). Its id goes in
+   the folder of the run, for whoever looks for the chat (preparation_jobs.py)
+3. when the files say that something is missing and no question waits for the human, the same conversation receives once
+   the list of what is missing (prepared_work.py)
+
+The last line names the outcome, which comes from the files, the epic, the tasks and the number of the questions:
+- `waiting`     at least one question waits for the answer of the human, in the chat of the preparation
+- `prepared`    every requirement has a task, every preflight has ended and, with an epic, its plan passes the check
+- `incomplete`  something is missing, and the line names it
+The line also names a roadmap that does not hold the ids of the tasks, and the files of `architecture/` that changed
+meanwhile and that the preparation must not touch, in every project of the work: another session can have changed them.
+
+`record-tasks` is for the agent: it writes the ids of the tasks in the cells of their requirements and, with the one of the
+epic, in the record of the roadmap (task_cells.py). A requirement is `R<n>` in the project of the work, and
+`<project>·R<n>` in another one; a task without requirements is `T<n>=`.
 
 Exit codes of `run`: 0 the job worked, whatever the outcome · 1 a fault of the conversation, or a file that cannot be
-read · 2 wrong usage. Exit codes of `enqueue`: 0 job written or valid · 2 nothing written.
+read · 2 wrong usage · 143 stopped by SIGTERM, which also ends the preflight in progress. Exit codes of the other two:
+0 written or valid · 2 nothing written.
 """
 
 import argparse
 import os
+import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -51,6 +71,7 @@ from activity_models import activity_setting  # noqa: E402
 from conversation import ConversationError  # noqa: E402
 from delegation import InvalidDelegation, load_projects  # noqa: E402
 from installed_program import InstalledProgram, MissingProgram  # noqa: E402
+from job_processes import JOB_ID_VARIABLE, end_job_processes, exit_on_stop_signal  # noqa: E402
 from job_queue import (  # noqa: E402
     WrongUsage, absolute_path, check_shuttle_home, project_permission_mode, slug_text, utc_stamp, write_job,
     write_spent_tokens,
@@ -59,13 +80,22 @@ from preparation_agent import PERMISSION_MODE, PreparationAgent, contract_text, 
 from preparation_inputs import (  # noqa: E402
     NOTE_OPTION, PreparationInputs, add_input_options, approved_part, read_note,
 )
-from preparation_jobs import JOB_KIND, check_no_preparation, inherited_inputs  # noqa: E402
+from preparation_jobs import JOB_KIND, check_no_preparation, inherited_inputs, write_run_record  # noqa: E402
+from preparation_tokens import PreflightTokens  # noqa: E402
+from prepared_work import PreparedWork, questions_of_chat, read_prepared_work  # noqa: E402
 from project_files import Project  # noqa: E402
-from work_package import InvalidWorkPackage, WorkPackage, load_work_package  # noqa: E402
+from repository_file import FormRefused, InvalidRequest, RequestChanged  # noqa: E402
+from task_cells import TaskCells  # noqa: E402
+from work_package import (  # noqa: E402
+    InvalidWorkPackage, WorkPackage, architecture_texts, changed_paths, has_uncommitted_change, load_work_package,
+)
 
 PREPARATION_LANE = "default"
 PREPARATION_ACTIVITY = "preparation"
 JOB_TIMEOUT_SECONDS = 3 * 3600
+RUN_FOLDER_VARIABLE = "LOOM_SHUTTLE_RUN_DIR"
+RECORD_COMMAND = "record-tasks"
+TASK_ASSIGNMENT = re.compile(r"(T\d+)=((?:[\w.-]+·)?R\d+(?:,(?:[\w.-]+·)?R\d+)*)?")
 
 
 # <editor-fold desc="enqueue">
@@ -127,9 +157,97 @@ def enqueue_preparation(arguments: argparse.Namespace) -> int:
 
 
 # <editor-fold desc="run">
+class Preparation:
+    """The job on one work package, with what its last line reports."""
+
+    def __init__(self, work_package: WorkPackage, arguments: argparse.Namespace, run_folder: Path, job_id: str):
+        self.work_package = work_package
+        self.arguments = arguments
+        self.run_folder = run_folder
+        self.job_id = job_id
+        self.task_plugin = InstalledProgram(arguments.plan_check).plugin_root()
+        setting = activity_setting(PREPARATION_ACTIVITY, arguments.user_file)
+        self.agent = PreparationAgent(work_package, setting, [self.task_plugin])
+        self.preflight_tokens = PreflightTokens(work_package.project_root / arguments.session_links)
+        self.texts_before = architecture_texts(work_package)
+        self.failure_text = ""
+        write_run_record(run_folder, self.agent.session_id, work_package.package_name)
+        print(f"conversation {self.agent.session_id}  {setting.model} {setting.effort}")
+
+    def execute(self, first_message: str) -> None:
+        """A fault of the conversation ends the work, and the files still say what is there."""
+        try:
+            self.send_message(first_message)
+            if faults := self.correctable_faults():
+                fault_lines = "\n".join(f"- {fault_text}" for fault_text in faults)
+                print(f"back to the conversation:\n{fault_lines}")
+                self.send_message(f"Il job ha controllato i file, e il lavoro non è completo:\n\n{fault_lines}\n\n"
+                                  "Completa ciò che manca come stabilisce il contratto. È l'unico controllo che ricevi: "
+                                  "se una parte non si può completare, scrivi il motivo.")
+        except ConversationError as error:
+            self.failure_text = str(error)
+            print(f"the conversation failed: {error}")
+            end_job_processes(self.job_id)  # nobody would answer the preflight that it guided
+
+    def send_message(self, message_text: str) -> None:
+        print(str(self.agent.send_message(message_text).get("result") or "").strip())
+
+    def prepared_work(self) -> PreparedWork:
+        return read_prepared_work(self.work_package, self.arguments.plan_check)
+
+    def question_count(self) -> int:
+        return len(questions_of_chat(self.work_package, self.agent.session_id))
+
+    def correctable_faults(self) -> list[str]:
+        if self.question_count():
+            return []
+        prepared_work = self.prepared_work()
+        faults = list(prepared_work.missing_parts)
+        if prepared_work.unrecorded_ids and not self.is_roadmap_changing():
+            faults.append(f"il record della roadmap non contiene {', '.join(prepared_work.unrecorded_ids)}")
+        return faults
+
+    def is_roadmap_changing(self) -> bool:
+        roadmap_root = self.work_package.registered_roots[self.work_package.roadmap_project]
+        return has_uncommitted_change(self.work_package.roadmap_path, roadmap_root)
+
+    def write_tokens(self, prepared_work: PreparedWork) -> None:
+        """Nothing when a preflight does not say its tokens: a part of the sum would look like the whole."""
+        preflight_tokens = self.preflight_tokens.spent_on({task.task_id for task in prepared_work.tasks})
+        if preflight_tokens is not None:
+            write_spent_tokens(str(self.run_folder), self.agent.spent_tokens + preflight_tokens)
+
+    def final_line(self, prepared_work: PreparedWork) -> str:
+        question_count = self.question_count()
+        outcome = "waiting" if question_count else "prepared" if prepared_work.is_complete else "incomplete"
+        missing_parts = list(prepared_work.missing_parts)
+        if self.failure_text:
+            missing_parts.insert(0, "la conversazione si è interrotta")
+        line_parts = [
+            f"{outcome}  {self.work_package.package_name}",
+            f"epic: {prepared_work.epic.task_id if prepared_work.epic else '-'}",
+            f"tasks: {', '.join(task.task_id for task in prepared_work.tasks) or '-'}",
+            f"questions: {question_count}",
+        ]
+        if missing_parts and not prepared_work.is_complete:
+            line_parts.append(f"missing: {'; '.join(missing_parts)}")
+        if prepared_work.unrecorded_ids:
+            reason = "it has uncommitted changes" if self.is_roadmap_changing() else "nobody has written them"
+            line_parts.append(f"not in the roadmap, {reason}: {', '.join(prepared_work.unrecorded_ids)}")
+        if unexpected_paths := changed_paths(self.texts_before, architecture_texts(self.work_package)):
+            line_parts.append(f"changed in architecture, also by other sessions: {', '.join(unexpected_paths)}")
+        return "  ".join(line_parts)
+
+
+def record_command(arguments: argparse.Namespace) -> str:
+    """The command of the agent, with the tasks to fill in."""
+    fixed_part = shlex.join([str(Path(__file__).resolve()), RECORD_COMMAND, "--projects", str(arguments.projects)])
+    return f"{fixed_part} --epic T<epica> {arguments.package_name} T<n>=R<n>,R<n> T<n>=<progetto>·R<n>"
+
+
 def run_preparation(arguments: argparse.Namespace) -> int:
-    run_folder = os.environ.get("LOOM_SHUTTLE_RUN_DIR")
-    if not run_folder:
+    run_folder, job_id = os.environ.get(RUN_FOLDER_VARIABLE), os.environ.get(JOB_ID_VARIABLE)
+    if not run_folder or not job_id:
         raise WrongUsage("run is a job of the shuttle: write it with enqueue")
     inputs = PreparationInputs(arguments.vision, arguments.approval_commit, arguments.note_text)
     try:
@@ -138,14 +256,44 @@ def run_preparation(arguments: argparse.Namespace) -> int:
     except InvalidWorkPackage as error:
         print(f"skipped  {arguments.package_name}: {error}")
         return 0
-    task_plugin = InstalledProgram(arguments.plan_check).plugin_root()
-    setting = activity_setting(PREPARATION_ACTIVITY, arguments.user_file)
-    agent = PreparationAgent(work_package, setting, [task_plugin])
-    print(f"conversation {agent.session_id}  {setting.model} {setting.effort}")
-    result = agent.send_message(f"{contract_text(work_package).strip()}\n\n---\n\n"
-                                f"{work_text(work_package, architecture_part, inputs.note_text, task_plugin, '')}")
-    print(str(result.get("result") or "").strip())
-    write_spent_tokens(run_folder, agent.spent_tokens)
+    exit_on_stop_signal()
+    try:
+        preparation = Preparation(work_package, arguments, Path(run_folder), job_id)
+        preparation.execute(f"{contract_text(work_package).strip()}\n\n---\n\n" + work_text(
+            work_package, architecture_part, inputs.note_text, preparation.task_plugin, record_command(arguments)))
+    except BaseException:
+        end_job_processes(job_id)
+        raise
+    prepared_work = preparation.prepared_work()
+    preparation.write_tokens(prepared_work)
+    print(preparation.final_line(prepared_work))
+    return 1 if preparation.failure_text else 0
+# </editor-fold>
+
+
+# <editor-fold desc="record-tasks">
+def assigned_requirements(assignments: list[str]) -> dict[str, list[str]]:
+    requirements_of_task: dict[str, list[str]] = {}
+    for assignment in assignments:
+        assignment_match = TASK_ASSIGNMENT.fullmatch(assignment)
+        if assignment_match is None:
+            raise WrongUsage(f"not T<n>=R<n>,<project>·R<n>: {assignment}")
+        task_id, requirement_names = assignment_match.groups()
+        requirements_of_task.setdefault(task_id, []).extend(requirement_names.split(",") if requirement_names else [])
+    return requirements_of_task
+
+
+def record_tasks(arguments: argparse.Namespace) -> int:
+    work_package = load_work_package(arguments.package_name, load_projects(arguments.projects))
+    recorded_cells = TaskCells(work_package, assigned_requirements(arguments.assignments), arguments.epic).record()
+    print(f"written: {', '.join(recorded_cells.changed_paths) or 'nothing, the cells already hold the ids'}")
+    if recorded_cells.is_roadmap_left:
+        print("the roadmap has uncommitted changes, and does not change")
+    for push_failure in recorded_cells.push_failures:
+        print(f"not pushed: {push_failure}")
+    without_task = [name for name, task_ids in work_package.tasks_of_requirement().items() if not task_ids]
+    if without_task:
+        print(f"without a task: {', '.join(without_task)}")
     return 0
 # </editor-fold>
 
@@ -157,16 +305,18 @@ def relative_path(path_text: str) -> str:
 
 
 def parse_arguments() -> argparse.Namespace:
-    package_arguments = argparse.ArgumentParser(add_help=False)
-    package_arguments.add_argument("--projects", type=absolute_path, required=True, metavar="REGISTRY")
+    record_arguments = argparse.ArgumentParser(add_help=False)
+    record_arguments.add_argument("--projects", type=absolute_path, required=True, metavar="REGISTRY")
+    package_arguments = argparse.ArgumentParser(add_help=False, parents=[record_arguments])
     package_arguments.add_argument("--project-settings", type=relative_path, required=True, metavar="PATH")
     package_arguments.add_argument("--session-links", type=relative_path, required=True, metavar="PATH")
     package_arguments.add_argument("--plan-check", required=True, metavar="PROGRAM")
     package_arguments.add_argument("--user-file", type=absolute_path, metavar="FILE",
                                    help="the model and the effort that the user chose for the activities")
     add_input_options(package_arguments)
-    package_arguments.add_argument("package_name", metavar="work-package",
-                                   help="<project of the roadmap>/<number of the work package>")
+    for argument_parser in (record_arguments, package_arguments):
+        argument_parser.add_argument("package_name", metavar="work-package",
+                                     help="<project of the roadmap>/<number of the work package>")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     enqueue_parser = commands.add_parser("enqueue", parents=[package_arguments])
@@ -175,6 +325,9 @@ def parse_arguments() -> argparse.Namespace:
     enqueue_parser.add_argument("--dry-run", action="store_true")
     run_parser = commands.add_parser("run", parents=[package_arguments])
     run_parser.add_argument(NOTE_OPTION, default="", metavar="TEXT")
+    record_parser = commands.add_parser(RECORD_COMMAND, parents=[record_arguments])
+    record_parser.add_argument("--epic", default="", metavar="T<n>")
+    record_parser.add_argument("assignments", nargs="+", metavar="T<n>=<requirements>")
     return parser.parse_args()
 
 
@@ -182,15 +335,15 @@ def main() -> int:
     arguments = parse_arguments()
     sys.stdout.reconfigure(line_buffering=True)  # the human reads the log of a job that is still running
     try:
-        if arguments.command == "enqueue":
-            return enqueue_preparation(arguments)
-        return run_preparation(arguments)
+        subcommands = {"enqueue": enqueue_preparation, "run": run_preparation, RECORD_COMMAND: record_tasks}
+        return subcommands[arguments.command](arguments)
     except WrongUsage as error:
         print(f"prepare {arguments.command}: {error}", file=sys.stderr)
         return 2
-    except (ConversationError, InvalidWorkPackage, InvalidDelegation, MissingProgram, OSError) as error:
+    except (InvalidWorkPackage, InvalidDelegation, InvalidRequest, RequestChanged, FormRefused, MissingProgram,
+            OSError) as error:
         print(f"prepare {arguments.command}: {error}", file=sys.stderr)
-        return 2 if arguments.command == "enqueue" else 1
+        return 1 if arguments.command == "run" else 2
 
 
 if __name__ == "__main__":
