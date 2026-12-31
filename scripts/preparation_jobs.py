@@ -6,11 +6,14 @@ version has no such file.
 
 import json
 from dataclasses import dataclass
+from itertools import takewhile
+from operator import itemgetter
 from pathlib import Path
 
 from job_queue import read_json_object, slug_text, unfinished_jobs
 from living_chats import living_chats
 from preparation_inputs import PreparationInputs
+from preparation_outcome import PREPARED
 from work_package import InvalidWorkPackage
 
 PREPARATION_SCRIPT = Path(__file__).resolve().parent / "prepare.py"
@@ -19,7 +22,9 @@ RUN_RECORD = "preparation.json"
 CHAT_FIELD = "chat"
 PACKAGE_FIELD = "workPackage"
 PLAN_OPTION = "--plan-check"
-WORKED_STATUSES = ("running", "done")
+RUNNING_STATUS = "running"
+WORKED_STATUSES = (RUNNING_STATUS, "done")
+OUTPUT_FILE = "stdout.log"
 
 
 @dataclass(frozen=True)
@@ -54,6 +59,14 @@ class PreparationRun:
     def end_time(self) -> str:
         return str(self.run_state.get("ended_at") or "")
 
+    def ended_prepared(self, package_name: str) -> bool:
+        """What the last line of the job says: a question that the human answered later does not change it."""
+        try:
+            output_lines = (self.run_folder / OUTPUT_FILE).read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            return False
+        return bool(output_lines) and output_lines[-1].startswith(f"{PREPARED}  {package_name}  ")
+
 
 def recorded_runs(runs_folder: Path) -> dict[str, list[PreparationRun]]:
     """The preparations that wrote their record, by work package and from the first: the names of the folders begin with
@@ -65,6 +78,16 @@ def recorded_runs(runs_folder: Path) -> dict[str, list[PreparationRun]]:
             found_runs.setdefault(run_record[PACKAGE_FIELD], []).append(
                 PreparationRun(record_path.parent, run_record[CHAT_FIELD]))
     return found_runs
+
+
+def packages_prepared_in_a_row(runs_folder: Path) -> list[str]:
+    """The work packages of the last preparations that ended, back to the first one with another outcome."""
+    ended_runs = [(package_run.run_folder.name, package_name, package_run)
+                  for package_name, package_runs in recorded_runs(runs_folder).items() for package_run in package_runs
+                  if package_run.run_state.get("status") != RUNNING_STATUS]
+    latest_runs = sorted(ended_runs, key=itemgetter(0), reverse=True)
+    prepared_runs = takewhile(lambda ended_run: ended_run[2].ended_prepared(ended_run[1]), latest_runs)
+    return list(dict.fromkeys(package_name for _, package_name, _ in prepared_runs))[::-1]
 
 
 def is_preparation(job: dict, package_name: str) -> bool:

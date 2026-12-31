@@ -139,18 +139,59 @@ Poi poni una domanda sola: «Approvi la parte? Il sì vale per la Vision, i docu
 5. **Scrivi il numero del record** nella colonna Work package del Definition Document
 6. **In un'area live** aggiungi `approved.json` alla versione approvata, come prescrive il contratto dell'area
 7. **Committa ed esegui il push**, con un commit per ogni repo
+8. **Accoda la preparazione del lavoro** (§La preparazione del lavoro)
 
-## Il prompt per la preparazione
+## La preparazione del lavoro
 
-**Soluzione provvisoria: dopo il sì scrivi un prompt, e l'umano lo consegna a un agente nuovo che prepara il lavoro.** La preparazione automatica la sostituirà quando `loom-works·R88` sarà soddisfatto, e allora questa sezione e il template verranno rimossi. Fino ad allora non dividere tu il lavoro in task, e non accodarne la preparazione.
+**Dopo il sì accoda la preparazione del lavoro, senza chiedere un'altra conferma.** Un agente in un job divide il lavoro in task, ne guida i preflight e scrive il piano: non farlo tu. La nota contiene ciò che l'agente deve sapere e che i documenti non dicono. Compila ogni voce, e scrivi «nessuno» quando una voce non ha contenuto:
 
-- **il progetto** è quello con più requirement della parte, e a parità quello della Vision. Scrivi un solo prompt anche quando il lavoro richiede task in più progetti
+```bash
+note_file="$(mktemp)"
+cat > "$note_file" <<'NOTE'
+- **Rischi tecnici**: <che cosa può non funzionare, e che cosa va provato per primo>
+- **Ordine consigliato**: <che cosa viene prima, dichiarando se è un vincolo o un consiglio>
+- **Lavori in corso sugli stessi file**: <task, job e modifiche non committate, con i path>
+- **Prodotti in uso che nessun agente riavvia o ferma**: <i loro nomi>
+- **Oggetti sospesi da cui il lavoro non deve dipendere**: <gli oggetti sospesi, in draft o in revisione>
+- **Prove ammesse con il modello vero**: <quali e quante, con il limite di spesa>
+- **Azioni riservate all'umano**: <le azioni che il lavoro richiede>
+NOTE
+"${CLAUDE_PLUGIN_ROOT}/scripts/prepare.py" enqueue --projects ~/.claude/*/loom-projects.json \
+  --shuttle-home ~/.claude/*/shuttle --user-file ~/.claude/*/loom-works-user.json \
+  --project-settings .claude/loom-works.json --session-links .claude/loom/session-tasks.jsonl \
+  --plan-check loom-works@lamemind:scripts/orchestrator/orchestration_schedule.py \
+  --vision <progetto della Vision>·AV<n> --approval-commit <sha> --note-file "$note_file" \
+  <progetto della roadmap>/<numero del record>
+```
+
+- **le ultime due voci sono facoltative**: elimina quella che non riguarda il lavoro
+- **`--approval-commit`** è il commit del sì nel repo della Vision, cioè quello del passo 7. Il job ne legge i punti delegati e la pagina approvata
+
+**Dopo l'accodamento la mossa dipende dall'esito:**
+
+- **exit code 0**: riferisci all'umano che la preparazione è partita, e non aspettarne la fine:
+
+  > Il lavoro è approvato: è il record <n> della roadmap di <progetto>. La preparazione è partita, e l'esito comparirà nella campana, insieme alle eventuali domande per te.
+- **un rifiuto causato da te**, cioè un tuo file non committato o un argomento sbagliato: correggi la causa e ripeti il comando una volta sola
+- **ogni altro exit code diverso da 0, e un secondo rifiuto**: il comando non ha accodato niente. Riferisci all'umano il motivo che stampa, e scrivi il prompt (§Il prompt di riserva)
+
+**Se l'umano ha chiesto di aspettare**, non accodare la preparazione e non scrivere la nota, che al momento del lancio sarebbe vecchia. Riferisci che la preparazione non è partita, e che basta chiederla qui, oppure in un'altra chat di architettura. Quando l'umano la chiede, ricava il commit del sì dalla storia git del `part.json` della parte.
+
+**Se l'output contiene la riga `prepared in a row`**, tre o più preparazioni di fila sono riuscite e la riserva non serve più. Scrivi nel progetto `loom-works` una change request che chiede di rimuovere il template del prompt, ogni testo che lo nomina e il conteggio delle preparazioni, come stabilisce `loom-works·R119`. Se una change request con la stessa richiesta esiste già, non scriverne un'altra.
+
+## Il prompt di riserva
+
+**Il prompt per un agente nuovo sostituisce la preparazione automatica soltanto in due casi**: il comando ha rifiutato l'accodamento, oppure l'umano ha chiesto il prompt. Un prompt chiesto dall'umano prende il posto dell'accodamento, e non vi si aggiunge.
+
+- **il progetto** è quello con più requirement della parte, e a parità quello del primo requirement che il record nomina. Scrivi un solo prompt anche quando il lavoro richiede task in più progetti
 - **il file** è `.<AA-MM-GG>-<slug>-preparation/work-package-<n>-prompt.md`, alla root di quel progetto. Lo slug è il titolo del record, breve e in inglese, e `<n>` è il numero del record
 - **il testo** deriva da `${CLAUDE_PLUGIN_ROOT}/skills/architecture/preparation-prompt-template.md`. Sostituisci ogni testo fra doppie graffe con il contenuto che descrive, e lascia invariato il resto: la delega, i passi e il messaggio finale sono parole dell'umano
 
-Committa il file ed esegui il push, poi concludi con questo messaggio per l'umano:
+Committa il file ed esegui il push, poi concludi con questo messaggio per l'umano. La seconda frase serve soltanto dopo un rifiuto:
 
-> Il lavoro è approvato: è il record <n> della roadmap di <progetto>. Per prepararlo apri una chat nuova nel progetto `<progetto>` e scrivi: «Leggi `<path del prompt>` ed esegui ciò che chiede». È una soluzione provvisoria, che la preparazione automatica di `loom-works·R88` sostituirà.
+> Il lavoro è approvato: è il record <n> della roadmap di <progetto>. La preparazione automatica non è partita: <il motivo>. Per prepararlo apri una chat nuova nel progetto `<progetto>` e scrivi: «Leggi `<path del prompt>` ed esegui ciò che chiede».
+
+**Se il motivo è un'altra preparazione dello stesso lavoro**, in coda, in corso oppure ancora aperta in una chat, il messaggio indica anche dove quella prosegue: nel job, il cui esito comparirà nella campana, oppure nella chat con l'id che il comando stampa. Avvisa l'umano di non consegnare il prompt finché quella preparazione non è conclusa o abbandonata, perché due agenti scriverebbero le task due volte.
 
 ## Le Request di una Vision
 

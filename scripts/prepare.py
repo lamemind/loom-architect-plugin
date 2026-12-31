@@ -32,6 +32,9 @@ refuses, with the reason and writing nothing:
 - an approved part that the commit does not hold, and a note that cannot be read
 - a program of --plan-check that is not installed
 An open orchestrator does not hold the preparation back. --dry-run checks the same things and writes nothing.
+After the job is written, a line `prepared in a row` names the work packages of the last preparations, when all of them
+ended `prepared` and the work packages are at least three: the prompt that replaces a refused preparation is then no
+longer needed.
 
 `run` is the job:
 
@@ -81,7 +84,8 @@ from preparation_inputs import (  # noqa: E402
     NOTE_OPTION, PreparationInputs, add_input_options, approved_part, read_note,
 )
 from preparation_jobs import (  # noqa: E402
-    JOB_KIND, PLAN_OPTION, check_no_preparation, inherited_inputs, recorded_runs, write_run_record,
+    JOB_KIND, PLAN_OPTION, check_no_preparation, inherited_inputs, packages_prepared_in_a_row, recorded_runs,
+    write_run_record,
 )
 from preparation_outcome import PreparationState  # noqa: E402
 from preparation_tokens import PreflightTokens, transcript_tokens  # noqa: E402
@@ -98,6 +102,7 @@ PREPARATION_ACTIVITY = "preparation"
 JOB_TIMEOUT_SECONDS = 3 * 3600
 RUN_FOLDER_VARIABLE = "LOOM_SHUTTLE_RUN_DIR"
 RECORD_COMMAND = "record-tasks"
+PROVING_PACKAGE_COUNT = 3
 TASK_ASSIGNMENT = re.compile(r"(T\d+)=((?:[\w.-]+·)?R\d+(?:,(?:[\w.-]+·)?R\d+)*)?")
 
 
@@ -154,7 +159,13 @@ def enqueue_preparation(arguments: argparse.Namespace) -> int:
               f"{len(architecture_part.delegated_points)} delegated points")
     if inputs.note_text:
         print(f"note: {len(inputs.note_text.splitlines())} lines")
-    print("valid (dry run)" if arguments.dry_run else f"enqueued as {job_name}")
+    if arguments.dry_run:
+        print("valid (dry run)")
+        return 0
+    print(f"enqueued as {job_name}")
+    prepared_packages = packages_prepared_in_a_row(arguments.shuttle_home / "runs")
+    if len(prepared_packages) >= PROVING_PACKAGE_COUNT:
+        print(f"prepared in a row: {', '.join(prepared_packages)}")
     return 0
 # </editor-fold>
 

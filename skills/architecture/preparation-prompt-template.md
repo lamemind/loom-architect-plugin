@@ -1,8 +1,8 @@
 # Preparazione del work package {{il numero del record}}: {{il titolo del record}}
 
-> **Soluzione provvisoria.** Questo prompt sostituisce la preparazione automatica, che si ferma quasi sempre. Verrà rimosso, insieme al template da cui deriva, quando il requirement `loom-works·R88` sarà soddisfatto.
+> **Riserva della preparazione automatica.** Questo prompt serve quando il comando ha rifiutato di accodarla, oppure quando l'umano ha chiesto il prompt. Verrà rimosso, insieme al template da cui deriva, dopo tre preparazioni automatiche di fila, di tre work package diversi, con l'esito `prepared` (`loom-works·R119`).
 
-Prendi in carico la preparazione del work package {{il numero del record}} della roadmap di {{il progetto della roadmap}}, nel progetto `{{il progetto in cui nasce l'epica}}`. Crei le task, guidi i loro preflight e prepari il perimetro orchestrabile. Il lavoro finisce quando il perimetro è pronto da avviare: **non avviare nessun run**. Non usare `prepare.py`, e non accodare job allo shuttle.
+Prendi in carico la preparazione del work package {{il numero del record}} della roadmap di {{il progetto della roadmap}}, nel progetto `{{il progetto in cui nasce l'epica}}`. Crei le task, guidi i loro preflight e prepari il perimetro orchestrabile. Il lavoro finisce quando il perimetro è pronto da avviare: **non avviare nessun run**. Non accodare la preparazione automatica, né un altro job dello shuttle.
 
 ## La delega
 
@@ -32,7 +32,7 @@ Dove la pagina e un requirement divergono prevale il requirement, e la differenz
 
 ## I passi
 
-1. **Dividi il lavoro nel numero minore di task** che si verificano da sole. Mostrami la divisione in poche righe e prosegui, senza aspettare una conferma.
+1. **Dividi il lavoro nel numero minore di task** che si verificano da sole.
 2. **Crea un'epica e le sue task child** con `/loom-works:create-task … senza domande`, e compila tu tutti i campi:
    - `Work Package`: `{{il path della roadmap}}#work-package-aperti`
    - `Parent Task` nelle child, e `- [ ] T<n> (<nome breve>) chiusa` negli acceptance criteria dell'epica
@@ -47,8 +47,21 @@ Dove la pagina e un requirement divergono prevale il requirement, e la differenz
 
    Rispondi tu alle domande coperte dalla delega. Metti da parte le altre, e lascia proseguire i preflight che non ne dipendono.
 5. **Portami le domande rimaste**, se ce ne sono. Dopo le mie risposte aggiorna prima gli oggetti, poi le task, e concludi i preflight sospesi.
-6. **Prepara il perimetro** con `/loom-works:prepare-perimeter T<epica>`. La skill mi chiede una conferma sola: è l'unica volta in cui devo intervenire se non c'erano domande.
+6. **Prepara il perimetro** con `/loom-works:prepare-perimeter T<epica> senza conferma`.
 7. **Committa ed esegui il push** di ogni unità conclusa, soltanto con i tuoi path.
+
+## Come si eseguono i passi
+
+**Con una sola task non crei né l'epica né il piano.** I passi 2 e 6 riguardano allora soltanto la task, che non ha un `Parent Task`.
+
+**Le celle Task vengono scritte da un comando**, e mai a mano. Il comando riceve la corrispondenza fra le task e i requirement, conserva gli id già presenti, committa ed esegue il push. Una roadmap con modifiche non committate resta invariata, e il comando lo dichiara: riportalo nel messaggio finale. Senza un'epica ometti `--epic`:
+
+```bash
+plugin_root="$(jq -r '.plugins["loom-architect@lamemind"][] | select(.scope == "user") | .installPath' \
+  ~/.claude/plugins/installed_plugins.json)"
+"$plugin_root/scripts/prepare.py" record-tasks --projects ~/.claude/*/loom-projects.json --epic T<epica> \
+  {{il progetto della roadmap}}/{{il numero del record}} T<n>=R<n>,R<n> T<n>=<progetto>·R<n>
+```
 
 ## Attenzioni di questo work package
 
@@ -56,4 +69,4 @@ Dove la pagina e un requirement divergono prevale il requirement, e la differenz
 
 ## Alla fine
 
-Scrivimi in poche righe: le task con la loro Size, l'ordine, le scelte che hai preso al posto mio e che potrei voler cambiare, e il comando con cui avvio l'orchestrator.
+Scrivimi in poche righe: le task con la loro Size, l'ordine, le scelte che hai preso al posto mio e che potrei voler cambiare, e il comando con cui avvio l'orchestrator, oppure il run quando la task è una sola.
