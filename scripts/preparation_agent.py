@@ -91,12 +91,13 @@ def work_text(work_package: WorkPackage, architecture_part: ApprovedPart | None,
 
 class PreparationAgent(Conversation):
     """It works with the permission mode of the project, and what would ask a permission is denied, because nobody is there
-    to give it. A command writes the row of the roadmap, and the agent never does."""
+    to give it. No rule denies the roadmap: the agent reads such a rule as a ban on the command that writes the Task cells
+    too, and the last line of the job already names every other change of that file."""
 
     def __init__(self, work_package: WorkPackage, setting: ModelSetting, other_readable_roots: Iterable[Path]):
         readable_roots = [*work_package.registered_roots.values(), PLUGIN_ROOT, *other_readable_roots]
         super().__init__(work_package.project_root, f"preparazione · {work_package.package_name}", setting, [
             "--permission-mode", PERMISSION_MODE, "--permission-prompts", "none",
             "--allowedTools", *(read_rule(readable_root / "**") for readable_root in readable_roots),
-            "--disallowedTools", "AskUserQuestion", "Agent", f"Edit(/{work_package.roadmap_path})",
+            "--disallowedTools", "AskUserQuestion", "Agent",
         ])
