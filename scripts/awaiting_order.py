@@ -2,7 +2,7 @@
 
 A draft or an open question stops a work when the row of an open work package names it, with a link to its file or its
 numbered id, as `OQ7`, or `<project>·OQ7` in the roadmap of another project. An id made of words is not searched, because
-the same words can be the subject of a work package.
+the same words can be the subject of a work package. Every other entry that says what it blocks stops it.
 """
 
 import re

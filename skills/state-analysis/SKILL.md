@@ -1,6 +1,6 @@
 ---
 name: state-analysis
-description: Analizza lo stato del lavoro di tutti i progetti, visto dall'architettura, e propone al massimo sette cose da decidere, approvare, lanciare o collocare. Si usa in ogni momento, anche più volte al giorno, dopo la chiusura di un lavoro o l'aggiornamento di un oggetto di architecture/.
+description: Analizza lo stato del lavoro di tutti i progetti, visto dall'architettura, e propone al massimo sette cose da decidere, approvare, usare, lanciare o collocare. Si usa in ogni momento, anche più volte al giorno, dopo la chiusura di un lavoro o l'aggiornamento di un oggetto di architecture/.
 argument-hint: "[progetti sopra la soglia di attenzione, in ordine e separati da virgole]"
 disable-model-invocation: true
 allowed-tools: Bash, Read, Grep, Glob, Write, Edit
@@ -23,14 +23,15 @@ Progetti indicati dall'umano: `$ARGUMENTS`
 Se l'umano ha indicato dei progetti, scrivi i loro id in `.state-analysis/attention.txt`, su una riga e separati da virgole: sono i progetti sopra la soglia di attenzione, nel loro ordine. Altrimenti vale il file com'è, e senza il file tutti i progetti sono sopra la soglia.
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/awaiting-human.py" > .state-analysis/awaiting-human.json
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/awaiting-human.py" --work-packages > .state-analysis/awaiting-human.json
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/state-analysis/collect_state.py" --above "$(cat .state-analysis/attention.txt 2>/dev/null)"
 ```
 
-**Il primo comando scrive l'elenco di ciò che aspetta l'umano**, in tutti i progetti e già in ordine. Leggi tutte le voci, in più parti se l'elenco è lungo: gli ultimi tre punti dicono che cosa puoi abbreviare. `entries` contiene una voce per ogni domanda di una task, change request e Request con una proposta, draft, open question aperta, e per il kill switch dello shuttle:
+**Il primo comando scrive l'elenco di ciò che aspetta l'umano**, in tutti i progetti e già in ordine. Leggi tutte le voci, in più parti se l'elenco è lungo: gli ultimi tre punti dicono che cosa puoi abbreviare. `entries` contiene una voce per ogni domanda di una task, change request e Request con una proposta, draft, open question aperta, per ogni work package che aspetta l'umano, e per il kill switch dello shuttle:
 
 - **`stops_work`** vale `true` quando la voce ferma un lavoro, e `blocks` dice quale. Di un progetto sotto la soglia considera soltanto queste voci
 - **`question` e `recommendation`** sono copiate dall'oggetto, che si trova in `path`, dalla root di `project`. `waiting_since` dice da quando la voce aspetta, e `chat` è l'id della chat da riprendere
+- **una voce `work-package`** riporta in `state` che cosa aspetta: con `to-use` il lavoro è finito e l'umano ne usa il risultato, con `decide` il lavoro si è fermato e l'umano sceglie come prosegue. `assessment` contiene l'ultimo esito con il suo testo, e `answers` le risposte ammesse
 - **una domanda che manca dall'elenco non va cercata nelle chat**: l'elenco esclude quelle con una risposta in arrivo e quelle di cui si occupa ancora un agente
 - **`unreadable`** contiene i file che il comando non ha potuto leggere. Se non è vuoto l'elenco è incompleto, e l'analisi lo dichiara (§4). Se il comando fallisce l'elenco manca del tutto: prosegui con il resto, e dichiara anche questo
 - **le voci con `stops_work` si leggono per intero**, in ogni progetto
@@ -52,14 +53,17 @@ Scegli al massimo dodici candidati, in quest'ordine:
 1. ciò che ferma un work package aperto della roadmap: le voci con `stops_work` che riguardano il work package o una sua task. Lo script riconosce un draft o una open question soltanto quando la riga del work package li nomina, quindi cerca anche negli oggetti che la riga nomina ciò che il work package aspetta
 2. ciò che ferma un altro lavoro, anche in un progetto sotto la soglia: le altre voci con `stops_work`, e una change request bloccante non ancora esaminata
 3. una scelta con una scadenza, per esempio una open question da decidere prima di un preflight, o una finestra fra due task che modificano gli stessi file
-4. il work package aperto che viene dopo nella roadmap, e un work package in attesa la cui condizione si è verificata
-5. almeno una task `unplaced`, se ne esistono
-6. almeno una `VISION`, se ne esistono: quella che aspetta da più tempo, quando nessuna riguarda un altro candidato
-7. un `GAP`, quando nessun work package è pronto da avviare
+4. un work package `to-use`: senza la risposta dell'umano resta nella roadmap
+5. il work package aperto che viene dopo nella roadmap, e un work package in attesa la cui condizione si è verificata
+6. almeno una task `unplaced`, se ne esistono
+7. almeno una `VISION`, se ne esistono: quella che aspetta da più tempo, quando nessuna riguarda un altro candidato
+8. un `GAP`, quando nessun work package è pronto da avviare
 
 - **una decisione che richiede un approfondimento** diventa la proposta di una chat di architettura dedicata, e non una scelta da fare al volo
 - **una decisione che chiude più oggetti è una proposta sola**, e viene prima di una decisione che ne chiude uno. Cerca le voci dell'elenco che hanno la stessa risposta
 - **le domande della stessa chat sono una proposta sola**, perché l'umano risponde a tutte insieme
+- **un work package `to-use`** diventa una proposta con il verbo Usa, che dice come usare il risultato e riporta ciò che il testo dell'esito elenca dopo «Da provare». Le risposte sono «Funziona» e «Non funziona», e la seconda richiede il motivo. Non dedurre la risposta da ciò che l'umano ha fatto
+- **un work package `decide`** ha il verbo Decidi, e riporta il motivo dell'arresto con le tre risposte: «Riprova», «Accetta così» e «Ferma il lavoro»
 - **una change request non bloccante** diventa una proposta solo se riguarda un altro candidato o se fa parte di un gruppo
 - **una `VISION`** diventa la proposta di una chat di architettura, con il verbo Progetta: la chat sviluppa la Vision e ne ricava gli oggetti. La proposta nomina le Request in attesa, e non ne valuta una da sola. Escludi una Vision che la roadmap contiene già in un work package aperto, o in uno in attesa la cui condizione non si è verificata
 - **una Request aperta**, `RQ`, non diventa una proposta, perché il triage assegna una Vision a ogni Request senza l'umano. Riporta nella riga delle anomalie una Request che aspetta da più di un giorno: l'umano esegue di nuovo l'accodamento con il comando `triage.py enqueue` e l'id della Request, come descrive `${CLAUDE_PLUGIN_ROOT}/README.md`
@@ -92,7 +96,7 @@ Scarta un candidato che non supera la verifica. Se non riesci a verificare un fa
 Da smaltire: <n> CR · <n> open question · <n> Request · <n> draft · <n> task da collocare. Sotto la soglia: <n> task da collocare, <n> CR, <n> Request.
 ```
 
-- **il verbo** è uno fra Decidi, Approva, Progetta, Dai il via, Lancia, Colloca. Progetta propone una chat di architettura. Per una task `unplaced` vale Lancia se raccomandi di cominciarla oggi, e Colloca se raccomandi roadmap, rinvio o eliminazione
+- **il verbo** è uno fra Decidi, Approva, Usa, Progetta, Dai il via, Lancia, Colloca. Progetta propone una chat di architettura. Per una task `unplaced` vale Lancia se raccomandi di cominciarla oggi, e Colloca se raccomandi roadmap, rinvio o eliminazione
 - **i totali** di «Da smaltire» sono nelle righe `total` dello script
 - **al massimo 60 parole per proposta.** L'umano non ricorda gli id: ogni id ha accanto di che cosa si tratta
 - **gli id** hanno la forma `<progetto>·<id>`, fuori dai backtick. Una change request, che non ha un id, riporta il progetto e lo slug
@@ -142,6 +146,12 @@ for i in $(seq 12); do loom-deck-headless status <sessionId> --wait 300 --root <
   ```bash
   "${CLAUDE_PLUGIN_ROOT}/scripts/triage.py" answer --project <id> --projects ~/.claude/*/loom-projects.json \
     --shuttle-home ~/.claude/*/shuttle --decision approve|reject RQ<n>
+  ```
+- **la risposta su un work package** viene eseguita da un comando, che scrive la roadmap e gli altri oggetti, con i commit e il push. Le risposte sono `works`, `not-working`, `retry`, `accept` e `stop`. Le parole dell'umano arrivano da stdin: sono obbligatorie con `not-working`, facoltative con `retry`, e con le altre risposte l'opzione `--words-file` va tolta. Con exit code 1 ripeti lo stesso comando una volta, perché riprende dal passo mancante. Con ogni altro exit code diverso da 0 riferisci il motivo che il comando stampa, e non modificare la roadmap a mano
+
+  ```bash
+  "${CLAUDE_PLUGIN_ROOT}/scripts/answer-work.py" <project>/<object_id> not-working --words-file - \
+    --projects ~/.claude/*/loom-projects.json --conclude-program loom-works@lamemind:scripts/task/conclude-task.sh
   ```
 - **un lavoro da mettere in roadmap** viene proposto con il verbo Progetta, per una chat di architettura. L'umano approva il record insieme a una parte di una Vision, dopo aver letto i fattori contro. Non scrivere il record da questa chat
 - **alla fine di un turno** scrivi all'umano una riga con l'esito. Riporta una domanda solo se richiede lui, con la tua raccomandazione, e indica la chat da riprendere se serve ragionare

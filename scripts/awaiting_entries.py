@@ -25,6 +25,7 @@ WORK_REQUEST = "request"
 OPEN_QUESTION = "open-question"
 DRAFT = "draft"
 KILL_SWITCH = "kill-switch"
+WORK_PACKAGE = "work-package"
 
 ARCHITECTURE_FOLDER = "architecture"
 QUESTIONS_FOLDER = "architecture/open-questions"
@@ -52,6 +53,10 @@ class AwaitingEntry:
     moment: str | None = None
     waiting_since: str | None = None
     chat: str | None = None
+    # the fields of a work package, as `work-state.py` prints them
+    state: str | None = None
+    assessment: dict | None = None
+    answers: list[str] | None = None
 
 
 def instant_text(date_text: str) -> str | None:
