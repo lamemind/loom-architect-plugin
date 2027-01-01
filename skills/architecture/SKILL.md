@@ -73,6 +73,11 @@ Le fasi non sono turni: quando una risposta dell'umano cambia un oggetto già sc
 - **un ADR** per ogni decision, con le alternative scartate e il motivo, e gli altri oggetti che la parte cambia
 - **`part.json`**, e `rules.json` quando la parte descrive stati o condizioni. In `decidedAlone` scrivi ciò che hai deciso senza l'umano, in `delegated` ciò che lasci a chi esegue, e in `againstFactors` i fattori contro: i work package già aperti, quelli sulla stessa area e le domande senza risposta
 
+**Scrivi in `record.description` anche le frasi che stabiliscono come si chiude il lavoro**, in questa forma esatta, perché un comando le riconosce:
+
+- **«Chiude `<progetto>·RQ<n>`»**, una frase per ogni Request che questa parte completa. Parti dalle Request della Vision, e non nominare una Request che richiede anche altre parti
+- **«Senza un uso da provare»**, soltanto quando l'umano non ha niente da usare, per esempio dopo un refactoring. Con questa frase il lavoro si chiude senza la sua risposta
+
 **Committa i documenti e i file della parte prima di lanciare il lettore cieco**: un hook che respinge una frase ti costringe a cambiare il testo, e il cambiamento annulla la lettura.
 
 ## I test e la mossa successiva
@@ -115,7 +120,7 @@ I primi tre test, cioè la copertura, le tabelle di verità e il confronto, sono
 - l'esito dei quattro test
 - ciò che hai deciso senza di lui, e ciò che lasci a chi esegue
 - i fattori contro, il budget, il margine e che cosa rimuove
-- il record proposto, con la posizione nella roadmap
+- il record proposto, con la posizione nella roadmap, le Request che chiude e, se manca, l'uso da provare
 - gli oggetti già `approved` che la parte ha modificato, accanto a quelli di `objects`
 
 In un'area live mostra questi dati in chat, finché l'area non ha una sezione «Approvazione».
@@ -135,7 +140,7 @@ Poi poni una domanda sola: «Approvi la parte? Il sì vale per la Vision, i docu
 1. **Ripeti i quattro test** con `check-part.py`. Se uno non è verde il sì non vale: riferiscilo all'umano, e correggi la parte
 2. **Porta ad `approved`** gli oggetti di `objects`, con la data nel field `approved`
 3. **Togli i requirement della parte dalla sezione «I requirement in draft»** di ogni file, ed elimina la sezione che resta vuota
-4. **Scrivi il record nella roadmap** del progetto indicato in `record`, con il primo numero mai usato, che ricavi con il comando di `write-object`
+4. **Scrivi il record nella roadmap** del progetto indicato in `record`, con il primo numero mai usato, che ricavi con il comando di `write-object`. Copia `record.description` senza modifiche. Se la tabella contiene la colonna Assessment, lascia vuota la cella
 5. **Scrivi il numero del record** nella colonna Work package del Definition Document
 6. **In un'area live** aggiungi `approved.json` alla versione approvata, come prescrive il contratto dell'area
 7. **Committa ed esegui il push**, con un commit per ogni repo

@@ -364,7 +364,7 @@
       "indexSummary": "work package scelti dall'umano, nel progetto degli oggetti comuni e in ogni progetto fuori dalla famiglia loom",
       "useWhen": "l'umano ha detto sì a una parte di una Vision, che comprende il record del lavoro, oppure un work package aspetta una condizione",
       "avoidWhen": "il lavoro è una task singola che l'umano non ha collocato, e allora resta nella lista delle task. Un'idea non ancora valutata è una Request",
-      "endsWhen": "la riga di un work package viene rimossa quando l'umano usa il risultato per un lavoro vero"
+      "endsWhen": "la riga di un work package viene rimossa quando l'umano usa il risultato per un lavoro vero, oppure dopo l'Assessment quando il lavoro non ha un uso da provare"
     },
     {
       "typeId": "work-package",

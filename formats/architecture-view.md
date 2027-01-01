@@ -31,7 +31,7 @@ walk-page.mjs --project <id> --vision AV<n>
  "budget": "<il tempo>",
  "margin": "<il margine>",
  "removes": "<che cosa la parte rimuove>",
- "record": {"project": "<id>", "order": "<la posizione proposta>", "title": "<il titolo>", "description": "<il lavoro>"}
+ "record": {"project": "<id>", "order": "<la posizione proposta>", "title": "<il titolo>", "description": "<il lavoro, con le frasi della chiusura>"}
 }
 ```
 
@@ -43,7 +43,9 @@ Ogni field è obbligatorio, e un elenco senza voci si scrive `[]`. `requirements
 - **`objects`** contiene i documenti che il sì dell'umano porta ad `approved`
 - **`decidedAlone`** contiene le scelte prese senza l'umano, che la pagina gli mostra
 - **`delegated`** contiene i punti lasciati a chi esegue il lavoro. Il lettore cieco li riceve, e non li riapre
-- **`record`** è la riga proposta per la roadmap. `project` è il progetto della roadmap che la riceve
+- **`record`** è la riga proposta per la roadmap. `project` è il progetto della roadmap che la riceve. Dopo il sì `description` viene copiata nel record senza modifiche, quindi contiene già le frasi della chiusura, descritte nel formato del tipo `architecture-roadmap`:
+  - «Chiude `<progetto>·RQ<n>`», una frase per ogni Request che il lavoro completa
+  - «Senza un uso da provare», quando l'umano non ha niente da usare
 
 ## `rules.json`
 
