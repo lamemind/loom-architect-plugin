@@ -226,9 +226,9 @@ def with_row_cells(file_text: str, row: TableRow, changed_cells: dict[str, str])
     """The file with some cells of a row of a table changed, by the name of their column."""
     file_lines = file_text.split("\n")
     raw_cells = CELL_BORDER.split(file_lines[row.line_number].strip())[1:-1]
-    column_names = list(row.cells)
+    raw_cells += [" "] * (len(row.column_names) - len(raw_cells))
     for column_name, cell_text in changed_cells.items():
-        raw_cells[column_names.index(column_name)] = f" {reason_cell(cell_text)} "
+        raw_cells[row.column_names.index(column_name)] = f" {reason_cell(cell_text)} " if cell_text else " "
     file_lines[row.line_number] = f"|{'|'.join(raw_cells)}|"
     return "\n".join(file_lines)
 

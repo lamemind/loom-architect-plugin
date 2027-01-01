@@ -20,6 +20,7 @@ REQUIREMENTS_FOLDER = ARCHITECTURE_FOLDER / "requirements"
 CHANGE_REQUESTS_FOLDER = ARCHITECTURE_FOLDER / "change-requests"
 ID_COLUMN = "Id"
 TASK_COLUMN = "Task"
+ASSESSMENT_COLUMN = "Assessment"
 TASK_MENTION = re.compile(r"(?<![\w·])(?:([\w.-]+)·)?(T\d+)\b")
 PACKAGE_NAME = re.compile(r"([\w.-]+)/(\d+)")
 REQUIREMENT_ID = r"(?<![\w·])(?:([\w.-]+)·)?R(\d+)\b"
@@ -33,9 +34,21 @@ class InvalidWorkPackage(Exception):
 
 @dataclass(frozen=True)
 class TableRow:
-    """A row of a Markdown table, whose cells have the names of the header."""
+    """A row of a Markdown table, whose cells have the names of the header. `column_names` is the whole header."""
     line_number: int
     cells: dict[str, str]
+    column_names: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class PackageRow(TableRow):
+    """The row of an open work package. Its Assessment is not among the cells: it names requirements and tasks too, and
+    whoever searches the row for those of the record would count them."""
+    assessment_text: str
+
+    @property
+    def record_text(self) -> str:
+        return "\n".join(f"- {column_name}: {cell_text}" for column_name, cell_text in self.cells.items())
 
 
 @dataclass(frozen=True)
@@ -137,21 +150,32 @@ def table_rows(markdown_text: str) -> Iterator[TableRow]:
         if not column_names:
             column_names = cells
         elif not all(re.fullmatch(r":?-+:?", cell_text) for cell_text in cells):
-            yield TableRow(line_number, dict(zip(column_names, cells)))
+            yield TableRow(line_number, dict(zip(column_names, cells)), tuple(column_names))
 
 
 def requirement_rows(markdown_text: str) -> Iterator[TableRow]:
     return (row for row in table_rows(markdown_text) if re.fullmatch(r"R\d+", row.cells.get(ID_COLUMN, "")))
 
 
-def numbered_rows(roadmap_text: str) -> Iterator[tuple[str, TableRow]]:
-    """The number of every open work package, which its first cell begins with, and its row."""
+def package_rows(roadmap_text: str) -> Iterator[PackageRow]:
+    """The rows of the open work packages, in the order of the file."""
     previous_text, _, following_text = f"\n{roadmap_text}".partition(f"\n{OPEN_PACKAGES_HEADING}\n")
     section_text = re.split(r"^## ", following_text, maxsplit=1, flags=re.M)[0]
     first_line = previous_text.count("\n") + 1
     for row in table_rows(section_text):
-        if first_number := re.match(r"\d+", next(iter(row.cells.values()), "")):
-            yield first_number[0], TableRow(first_line + row.line_number, row.cells)
+        record_cells = {name: cell_text for name, cell_text in row.cells.items() if name != ASSESSMENT_COLUMN}
+        yield PackageRow(first_line + row.line_number, record_cells, row.column_names, row.cells.get(ASSESSMENT_COLUMN, ""))
+
+
+def package_number_of(row: PackageRow) -> str:
+    """The number that the first cell begins with; empty when it has none."""
+    number_match = re.match(r"\d+", next(iter(row.cells.values()), ""))
+    return number_match[0] if number_match else ""
+
+
+def numbered_rows(roadmap_text: str) -> Iterator[tuple[str, PackageRow]]:
+    """Every open work package with its number."""
+    return ((package_number, row) for row in package_rows(roadmap_text) if (package_number := package_number_of(row)))
 
 
 def numbered_packages(roadmap_text: str) -> Iterator[tuple[str, dict[str, str]]]:
@@ -162,7 +186,7 @@ def open_package_numbers(roadmap_text: str) -> list[str]:
     return [package_number for package_number, _ in numbered_packages(roadmap_text)]
 
 
-def open_package(roadmap_text: str, package_number: str) -> TableRow:
+def open_package(roadmap_text: str, package_number: str) -> PackageRow:
     """The row of the open work package with this number."""
     found_rows = [row for found_number, row in numbered_rows(roadmap_text) if found_number == package_number]
     if len(found_rows) != 1:
@@ -178,12 +202,17 @@ def named_tasks(cell_text: str, cell_project: str, task_project: str) -> list[st
 RequirementKeys = dict[tuple[str, int], None]
 
 
+def plain_words(markdown_text: str) -> str:
+    """A text without the targets of its links, which repeat the ids, and without the marks of code."""
+    return MARKDOWN_LINK.sub(r"\1", markdown_text).replace("`", "")
+
+
 def named_requirements(row_text: str, roadmap_project: str) -> tuple[RequirementKeys, RequirementKeys]:
     """The requirements that the row names one by one and those inside a range, as project and number, in its order."""
     named_ids: RequirementKeys = {}
     ranged_ids: RequirementKeys = {}
     last_project = roadmap_project
-    plain_text = MARKDOWN_LINK.sub(r"\1", row_text).replace("`", "")
+    plain_text = plain_words(row_text)
     for mention in REQUIREMENT_MENTION.finditer(plain_text):
         first_project, first_number, final_project, final_number, single_project, single_number = mention.groups()
         last_project = first_project or single_project or last_project
@@ -232,10 +261,9 @@ def load_work_package(package_name: str, projects: dict[str, str]) -> WorkPackag
         raise InvalidWorkPackage(f"not in the registry: {roadmap_project}")
     roadmap_path = registered_roots[roadmap_project] / ROADMAP_PATH
     try:
-        package_cells = open_package(roadmap_path.read_text(encoding="utf-8"), package_number).cells
+        row_text = open_package(roadmap_path.read_text(encoding="utf-8"), package_number).record_text
     except OSError as error:
         raise InvalidWorkPackage(f"the roadmap cannot be read: {error}") from None
-    row_text = "\n".join(f"- {column_name}: {cell_text}" for column_name, cell_text in package_cells.items())
     named_ids, ranged_ids = named_requirements(row_text, roadmap_project)
     if not named_ids:
         raise InvalidWorkPackage("the row names no requirement")
