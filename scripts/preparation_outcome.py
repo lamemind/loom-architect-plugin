@@ -4,7 +4,8 @@ The first condition that is true decides:
 1. the agent works, i.e. the job is in the queue or running, or the chat is in a turn: the human has nothing to do
 2. a question waits for the human: `waiting`
 3. a run of one of the tasks has begun: the human has nothing to do
-4. every requirement has a task, every preflight has ended and, with an epic, its plan passes the check: `prepared`
+4. every requirement has a task, every preflight has ended, there is no second epic and, with an epic, its plan passes the
+   check: `prepared`
 5. otherwise: `incomplete`
 
 The job skips the first and the third one: its last line says what the preparation has reached.

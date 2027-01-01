@@ -46,7 +46,8 @@ longer needed.
 
 The last line names the outcome, which comes from the files (preparation_outcome.py), the epic, the tasks and the number of the questions:
 - `waiting`     at least one question waits for the answer of the human, in the chat of the preparation
-- `prepared`    every requirement has a task, every preflight has ended and, with an epic, its plan passes the check
+- `prepared`    every requirement has a task, every preflight has ended, there is no second epic and, with an epic, its
+                plan passes the check
 - `incomplete`  something is missing, and the line names it
 The line also names a roadmap that does not hold the ids of the tasks, and the files of `architecture/` that changed
 meanwhile and that the preparation must not touch, in every project of the work: another session can have changed them.

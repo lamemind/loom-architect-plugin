@@ -98,6 +98,7 @@ Dove la pagina e un requirement divergono prevale il requirement, e la differenz
 Una preparazione precedente può essersi fermata a metà. Prima di dividere il lavoro cerca le sue task: gli id si trovano nelle celle Task, e la Description contiene la frase del work package.
 
 - **riprendi l'epica, le task e i preflight conclusi**, e non duplicarli
+- **se il lavoro ha già più di un'epica** non eliminare né un'epica né una task, e non crearne altre. Scrivi nel testo finale quali epiche hai trovato, con le loro task e i preflight conclusi: l'umano sceglie quale tenere
 - **una task ancora 🔵** il cui testo non corrisponde più agli oggetti viene aggiornata. Una task con un altro valore della Prog resta com'è
 - **un preflight sospeso** viene ripreso con `drive-task`, che ne conosce lo stato
 - **le domande della chat precedente** si trovano in `## Awaiting Answer` dell'epica o della task. Rimuovile con `--close <id>@<chat>`, e poni di nuovo quelle a cui nessun oggetto risponde

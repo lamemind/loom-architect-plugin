@@ -246,13 +246,13 @@ prepared  <project>/<number>  epic: T4  tasks: T5, T6  questions: 0
 | Esito | Significato |
 | --- | --- |
 | `waiting` | almeno una domanda aspetta la risposta dell'umano, nella chat della preparazione |
-| `prepared` | ogni requirement ha una task, ogni preflight è concluso e, con un'epica, il piano è committato e supera il proprio controllo |
+| `prepared` | ogni requirement ha una task, ogni preflight è concluso, il lavoro non ha più di un'epica e, con un'epica, il piano è committato e supera il proprio controllo |
 | `incomplete` | manca qualcosa, che la riga elenca dopo `missing` |
 | `skipped` | il record non può più essere preparato, per uno dei motivi elencati sopra |
 
 **L'umano risponde alle domande nella chat della preparazione**, quando il job è già terminato. La risposta vale come direttiva: l'agente aggiorna gli oggetti di `architecture/` che la risposta cambia, con il loro ADR, poi le task, conclude i preflight sospesi e committa il piano. Questa parte del lavoro si svolge fuori dallo shuttle, quindi l'ultima riga del job resta `waiting`, e l'esito aggiornato si legge soltanto nell'elenco.
 
-**Un nuovo lancio riprende il lavoro già scritto**: l'agente ritrova l'epica e le task dalle celle Task, e il contratto gli prescrive di non duplicarle e di non ripetere i preflight conclusi. Il job non riconosce un'epica o una task duplicata.
+**Un nuovo lancio riprende il lavoro già scritto**: l'agente ritrova l'epica e le task dalle celle Task, e il contratto gli prescrive di non duplicarle e di non ripetere i preflight conclusi. Quando il lavoro ha più di un'epica la preparazione è incompleta, e il motivo ne riporta gli id: l'umano sceglie quale tenere. Il job non riconosce invece una task duplicata senza una seconda epica.
 
 **L'umano trova l'esito anche fra ciò che lo aspetta** (§Ciò che aspetta l'umano), calcolato con la stessa regola di `scripts/preparation_outcome.py`. Vale la prima condizione vera:
 

@@ -120,14 +120,18 @@ def read_prepared_work(work_package: WorkPackage, plan_program: str) -> Prepared
     for parent_id in {task.parent_id for task in found_tasks.values()} - found_tasks.keys() - {""}:
         if parent_task := task_reader.read_task(parent_id):  # the record does not hold it yet
             found_tasks[parent_id] = parent_task
-    epic = next((task for task in found_tasks.values() if task.is_epic), None)
-    tasks = tuple(sorted((task for task in found_tasks.values() if not task.is_epic), key=lambda task: int(task.task_id[1:])))
+    ordered_tasks = sorted(found_tasks.values(), key=lambda task: int(task.task_id[1:]))
+    found_epics = [task for task in ordered_tasks if task.is_epic]
+    epic = next(iter(found_epics), None)
+    tasks = tuple(task for task in ordered_tasks if not task.is_epic)
     task_faults = [missing_requirement_text(requirement_name, task_ids)
                    for requirement_name, task_ids in tasks_of_requirement.items()
                    if not any(task.task_id in task_ids for task in tasks)]
     task_faults += [f"il preflight di {task.task_id} è da concludere" for task in tasks if not task.is_preflight_done]
     if epic is None and len(tasks) > 1:
         task_faults.append("manca l'epica che riunisce le task, e quindi il piano")
+    if len(found_epics) > 1:
+        task_faults.append(f"il lavoro ha più di un'epica: {', '.join(found_epic.task_id for found_epic in found_epics)}")
     if not tasks and not task_faults:
         task_faults.append("nessuna task")
     written_ids = [task.task_id for task in (*([epic] if epic else []), *tasks)]
