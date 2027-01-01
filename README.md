@@ -31,6 +31,8 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **lo script `scripts/walk-page.mjs`**, che percorre la pagina di una parte in un browser senza finestra (§Il percorso di una pagina)
 - **il contratto della preparazione**, `preparation/preparation-contract.md`, che riceve l'agente che scrive le task di un work package approvato, ne guida i preflight e ne committa il piano
 - **lo script `scripts/prepare.py`**, che accoda ed esegue la preparazione di un work package
+- **lo script `scripts/work-state.py`**, che stampa in JSON lo stato di ogni work package aperto (§Lo stato di un work package)
+- **lo script `scripts/answer-work.py`**, che esegue la risposta dell'umano su un work package, fino alla chiusura (§La risposta su un work package)
 - **i testi del giudizio di una Request**, in `judgment/`: il contratto del vision architect e quello del lettore cieco, che legge anche una parte di una Vision
 - **lo script `scripts/judge-request.py`**, che accoda ed esegue il giudizio di una Request
 - **il contratto del lavoro su una Request piccola**, `delivery/delivery-contract.md`, che riceve la conversazione che ne realizza il requirement
@@ -74,6 +76,13 @@ loom-architect-plugin/scripts/framework.py index
 - **la mossa dell'agente** dipende dall'esito dei quattro test (§I test di una parte), e la richiesta del sì arriva quando sono tutti verdi. Prima di chiederlo l'agente assegna ogni lacuna che ha trovato: un quesito, una correzione oppure un punto delegato
 - **una decision isolata**, che non genera lavoro, richiede il solo ADR
 
+**Il record proposto stabilisce anche come si chiude il lavoro**, con due frasi che l'agente scrive in `record.description` di `part.json` e che l'umano approva insieme al resto:
+
+- **«Chiude `<progetto>·RQ<n>`»**, una per ogni Request che la parte completa. Una Request che richiede altre parti della Vision non viene nominata
+- **«Senza un uso da provare»**, quando l'umano non ha niente da usare
+
+I comandi riconoscono soltanto questa forma, prescritta dai formati `architecture-view` e `architecture-roadmap`. Senza le frasi l'umano usa il risultato prima della chiusura, e nessuna Request viene chiusa.
+
 **In un progetto che dichiara le proprie aree l'agente mantiene anche quel file** (§Le aree dichiarate da un progetto). Propone una modifica del testo con una domanda propria, separata dal sì a una parte.
 
 **Dopo il sì l'agente accoda la preparazione del lavoro, senza un'altra conferma** (§La preparazione di un work package), a meno che l'umano abbia chiesto di aspettare. Passa al job la Vision, il commit del sì e una nota con le attenzioni del lavoro: i rischi tecnici, l'ordine consigliato, i lavori in corso sugli stessi file, i prodotti in uso che nessun agente riavvia e gli oggetti sospesi. Riferisce poi all'umano che la preparazione è partita, e che l'esito comparirà nella campana.
@@ -83,7 +92,8 @@ loom-architect-plugin/scripts/framework.py index
 ## Ciò che aspetta l'umano
 
 ```bash
-loom-architect-plugin/scripts/awaiting-human.py [--projects <registry.json>] [--shuttle-home <shuttle-folder>]
+loom-architect-plugin/scripts/awaiting-human.py [--projects <registry.json>] [--shuttle-home <shuttle-folder>] \
+  [--work-packages]
 ```
 
 **Il comando stampa in un elenco solo ciò che aspetta l'umano in tutti i progetti del registro.** Non avvia nessun modello e non modifica niente. L'elenco contiene:
@@ -93,6 +103,9 @@ loom-architect-plugin/scripts/awaiting-human.py [--projects <registry.json>] [--
 - i draft e le open question aperte. Una Vision `draft` con la sezione `## I punti` compare soltanto quando ha una pagina da approvare, cioè un file `.html` in `architecture/views/<slug>/`, dove lo slug è quello del file della Vision, senza `AV<n>-`
 - il kill switch dello shuttle, quando è presente
 - le preparazioni dei work package ancora aperti, quando il lavoro è pronto da avviare oppure la preparazione si è fermata (§La preparazione di un work package)
+- con `--work-packages`, i work package «da usare» e «decidi tu» (§Lo stato di un work package)
+
+**Senza `--work-packages` l'output non contiene né la specie `work-package` né i suoi tre field.** Un client che non conosce la specie può rifiutare l'intero elenco, quindi passa l'opzione soltanto dopo averla riconosciuta. Una versione del plugin senza `scripts/work-state.py` non conosce l'opzione, e termina con exit code 2.
 
 Senza `--projects` il comando cerca il registro nella cartella di Claude Code. Senza `--shuttle-home` vale la variabile `LOOM_SHUTTLE_HOME`, e senza la variabile la cartella `shuttle` accanto al registro.
 
@@ -100,17 +113,25 @@ L'output ha la forma `{"entries": [...], "unreadable": [...]}`. Ogni voce ha que
 
 | Field | Contenuto |
 | --- | --- |
-| `kind` | `task-question`, `change-request`, `request`, `open-question`, `draft` oppure `kill-switch` |
+| `kind` | `task-question`, `change-request`, `request`, `open-question`, `draft`, `kill-switch` oppure, con `--work-packages`, `work-package` |
 | `project`, `path` | l'id del progetto e il file, dalla root del progetto. Per il kill switch `project` vale `null` e il path è assoluto |
-| `object_id`, `question_id` | l'id dell'oggetto, e quello della domanda dentro la sua task. Il secondo vale `null` per l'esito di una preparazione |
-| `question` | che cosa viene chiesto: la domanda, il titolo dell'oggetto, le parole della Request oppure il motivo del kill switch. Un draft aspetta l'approvazione. Per una preparazione è il comando che avvia il lavoro, oppure i motivi dell'arresto |
+| `object_id`, `question_id` | l'id dell'oggetto, che per un work package è il numero del record, e quello della domanda dentro la sua task. Il secondo vale `null` per l'esito di una preparazione |
+| `question` | che cosa viene chiesto: la domanda, il titolo dell'oggetto, le parole della Request oppure il motivo del kill switch. Un draft aspetta l'approvazione, e un work package una delle risposte di `answers`. Per una preparazione è il comando che avvia il lavoro, oppure i motivi dell'arresto |
 | `recommendation` | la raccomandazione della domanda, l'esito e la sintesi della proposta, oppure il default della open question |
 | `stops_work`, `blocks` | se la voce ferma un lavoro, e quale |
 | `moment` | il momento che il triage ha assegnato alla proposta |
-| `waiting_since` | da quando la voce aspetta: la data della domanda, dell'ultima proposta, dell'oggetto o del kill switch |
+| `waiting_since` | da quando la voce aspetta: la data della domanda, dell'ultima proposta, dell'oggetto, del kill switch o del fatto sul work package. Vale `null` quando nessun fatto riguarda le task attuali del work package |
 | `chat` | l'id della chat da riprendere |
 
-**Una voce ferma un lavoro** quando è la domanda di una task, una change request bloccante, un draft o una open question che la riga di un work package aperto di una roadmap nomina, oppure il kill switch. La riga nomina un oggetto con il link al suo file o con l'id numerato, per esempio `OQ7`. Il momento `now` da solo non ferma un lavoro.
+Con `--work-packages` ogni voce ha altri tre field, che valgono `null` per le altre specie. I valori sono quelli di `work-state.py`:
+
+| Field | Contenuto |
+| --- | --- |
+| `state` | `to-use` oppure `decide` |
+| `assessment` | l'ultimo fatto sul risultato, oppure `null` |
+| `answers` | le risposte che `answer-work.py` ammette |
+
+**Una voce ferma un lavoro** quando è la domanda di una task, una change request bloccante, un draft o una open question che la riga di un work package aperto di una roadmap nomina, un work package «decidi tu», oppure il kill switch. Un work package «da usare» non ferma niente. La riga nomina un oggetto con il link al suo file o con l'id numerato, per esempio `OQ7`. Il momento `now` da solo non ferma un lavoro.
 
 **L'ordine è**: ciò che ferma un lavoro, le voci `now`, quelle `before-launch`, poi le altre. In ogni gruppo viene prima la voce che aspetta da più tempo.
 
@@ -123,7 +144,7 @@ L'output ha la forma `{"entries": [...], "unreadable": [...]}`. Ogni voce ha que
 
 Il comando riconosce un turno in corso dai processi di Linux. Sugli altri sistemi ogni chat risulta ferma, e la voce compare anche durante il turno.
 
-**`unreadable` contiene i file che il comando non ha potuto leggere**, con il motivo. Quando non è vuoto, l'elenco può essere incompleto.
+**`unreadable` contiene i file che il comando non ha potuto leggere**, con il motivo, e con `--work-packages` anche i record di cui non si ricava lo stato. Quando non è vuoto, l'elenco può essere incompleto.
 
 Exit code: **0** elenco stampato, anche incompleto · **1** registro illeggibile · **2** argomenti non validi.
 
@@ -269,6 +290,97 @@ Le ultime due voci riguardano l'epica, oppure la task quando è una sola. Hanno 
 La riga nomina anche la roadmap che non è stata aggiornata, e i file di `architecture/` cambiati durante il lavoro che la preparazione non può modificare, in ogni progetto coinvolto. Il comando non sa chi li ha cambiati, perché altre session lavorano negli stessi progetti.
 
 Exit code di `run`: **0** il job ha lavorato, con qualunque esito · **1** guasto della conversazione o di un file · **2** argomenti non validi · **143** arresto con SIGTERM, che termina anche il preflight in corso.
+
+## Lo stato di un work package
+
+```bash
+loom-architect-plugin/scripts/work-state.py [--projects <registry.json>]
+```
+
+**Lo stato di un work package aperto viene ricavato dai file a ogni lettura, e nessuno lo dichiara.** Dipende dalle task del record e dall'ultimo fatto scritto nella cella Assessment. Il comando non avvia nessun modello e non modifica niente.
+
+L'output ha la forma `{"work_packages": [...], "unreadable": [...]}`, nell'ordine del registro e di ogni roadmap. Ogni work package ha questi field:
+
+| Field | Contenuto |
+| --- | --- |
+| `project`, `number` | il progetto della roadmap e il numero del record, che è un testo. Insieme formano il nome `<project>/<number>` |
+| `title` | il testo in grassetto che apre il record |
+| `state` | uno dei sei stati |
+| `tasks` | un elenco di `{"task": "<project>·T<n>", "progress": "✔️"}`. `progress` vale `null` per una task tolta dalla lista, che conta come conclusa |
+| `assessment` | l'ultimo fatto, `{"outcome", "instant", "tasks", "text"}`, oppure `null` quando la cella è vuota |
+| `answers` | le risposte ammesse adesso, anche nessuna |
+
+| `state` | Nome | Significato | `answers` |
+| --- | --- | --- | --- |
+| `open` | aperto | il record non ha task, oppure una task non è conclusa | |
+| `assessing` | in Assessment | ogni task è conclusa, e nessun Assessment ha ancora valutato il risultato | |
+| `correcting` | in correzione | l'Assessment o l'umano ha respinto il risultato | |
+| `decide` | decidi tu | due Assessment di fila hanno respinto il risultato, oppure un job si è fermato | `retry`, `accept`, `stop` |
+| `to-use` | da usare | l'umano usa il risultato, e dice se funziona | `works`, `not-working` |
+| `closing` | in chiusura | non resta niente da provare, e il record lascia la roadmap senza l'umano | |
+
+- **un'epica o una lista custom** nella cella Task vale per i suoi membri. Senza nessun membro vale come una task
+- **un fatto riguarda le task attuali** quando le nomina tutte, e quando ogni altra task che nomina è stata tolta dalla lista. Un fatto che riguarda altre task non decide lo stato di un lavoro concluso, che torna «in Assessment»
+- **un record senza requirement** non ha un Assessment: con le task concluse è «da usare»
+
+**`unreadable` contiene ciò che il comando non ha potuto leggere**, `{"path", "reason"}`. Un record di cui non si ricava lo stato si trova lì, con il path `<roadmap>#<project>/<number>`, e non fra i work package: dichiararlo aperto nasconderebbe un lavoro che aspetta.
+
+Exit code: **0** elenco stampato, anche incompleto · **1** registro illeggibile · **2** argomenti non validi.
+
+**La cella Assessment contiene un solo fatto, l'ultimo**, nella forma `<esito> · <istante> · <task> · <testo>`. L'istante contiene l'offset, e le task, separate da virgole, sono quelle del record in quel momento. Il solo modulo `scripts/assessment_cell.py` legge e scrive questa forma, e aggiunge la colonna quando la roadmap ne è priva. Nessun altro lettore della riga conta gli id della cella fra i requirement e le task del record.
+
+| Esito | Significato |
+| --- | --- |
+| `passed` | il risultato ha superato l'Assessment, oppure l'umano lo ha accettato. Dopo le parole «Da provare» il testo elenca ciò che aspetta la prova dell'umano |
+| `rejected 1`, `rejected 2` | l'Assessment ha respinto il risultato, per la prima o per la seconda volta di fila |
+| `not-working` | l'umano ha risposto «Non funziona», con le sue parole |
+| `failed 1` | il job dell'Assessment è terminato con un guasto, e viene ripetuto |
+| `stopped assessment`, `stopped correction` | l'Assessment o la correzione si è fermata, con il motivo |
+
+Il job dell'Assessment non è ancora nel plugin: oggi soltanto `answer-work.py` scrive la cella, e un lavoro concluso resta «in Assessment».
+
+## La risposta su un work package
+
+```bash
+loom-architect-plugin/scripts/answer-work.py <project>/<number> works|not-working|retry|accept|stop \
+  [--words-file <file>|-] [--projects <registry.json>] \
+  [--conclude-program loom-works@lamemind:scripts/task/conclude-task.sh]
+```
+
+**Un solo comando esegue la risposta dell'umano**, per un pulsante e per un agente, e non avvia nessun modello. Le risposte ammesse sono quelle che `work-state.py` stampa in `answers`.
+
+| Risposta | Nome | Effetto |
+| --- | --- | --- |
+| `works` | Funziona | conclude l'epica, porta a `soddisfatto` i requirement «Da provare», porta a `closed` le Request che il record dichiara di chiudere, e toglie il record dalla roadmap |
+| `not-working` | Non funziona | scrive nella cella Assessment le parole dell'umano, che sono obbligatorie. Il lavoro passa «in correzione» |
+| `retry` | Riprova | riporta il lavoro alla fase che si era fermata, con le parole facoltative dell'umano |
+| `accept` | Accetta così | scrive `passed`, e consegna una change request non bloccante per ogni requirement respinto, che conserva il proprio stato. Il lavoro passa «da usare», oppure «in chiusura» quando non ha niente da provare |
+| `stop` | Ferma il lavoro | conclude l'epica e toglie il record dalla roadmap. Le Request e i requirement restano come sono |
+
+- **`--words-file`** contiene le parole dell'umano in UTF-8, e con `-` il comando le legge da stdin. Le altre tre risposte non le ammettono
+- **`--conclude-program`** indica il programma di un plugin installato che conclude una task, con il plugin e il path al suo interno. Serve quando la risposta deve concludere una task: `works` conclude l'epica, `accept` le task ancora aperte, e `stop` le une e l'altra
+- **i rifiuti** precedono ogni modifica: una risposta che lo stato non ammette, parole che mancano o che la risposta non ammette, una roadmap o un altro file con modifiche non committate, una Request o un requirement che non esiste, un hook di git che respinge i testi, e un programma che manca. La roadmap modificata viene rifiutata subito, mentre per gli altri file il comando aspetta il commit di un'altra session al massimo per 30 secondi
+- **i commit** sono uno per progetto, con il push, e quello della roadmap è l'ultimo. Fino a quel commit lo stato non cambia, quindi la stessa risposta, ripetuta, riprende dal primo passo mancante
+
+L'output è un oggetto JSON con questi field:
+
+| Field | Contenuto |
+| --- | --- |
+| `work_package`, `answer` | il nome del work package e la risposta eseguita |
+| `commits` | `{"project", "commit"}` per ogni commit, nell'ordine in cui è stato eseguito |
+| `push_failures` | `{"project", "reason"}` per ogni push non riuscito |
+| `conclusions` | `{"task", "lines"}` per ogni task conclusa: ciò che il programma ha stampato, compreso ciò che resta aperto nella task |
+| `change_requests` | `<project>/<path>` delle change request di `accept` |
+| `definition_documents` | i link del record ai suoi Definition Document. Il formato chiede di eliminarli a lavoro concluso, dopo avere trasferito la target negli altri oggetti, e il comando non lo fa |
+
+Exit code, con il motivo in italiano su stderr per **1** e **2**:
+
+- **0** risposta eseguita
+- **1** guasto dopo la prima modifica: lo stesso comando, ripetuto, riprende. L'output riporta ciò che è stato eseguito
+- **2** rifiuto oppure argomenti non validi, senza output e senza file cambiati
+- **3** risposta eseguita con un push non riuscito: il commit viene pubblicato con il push successivo di quel progetto
+
+**La chiusura di un lavoro «in chiusura»**, senza una risposta dell'umano, è la costante `AUTOMATIC_CLOSING` che la classe `WorkAnswer` di `scripts/work_answer.py` riceve al posto della risposta. Nessun comando la esegue ancora.
 
 ## Il triage delle change request
 
