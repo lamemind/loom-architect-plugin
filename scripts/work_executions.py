@@ -4,13 +4,14 @@ The state of an execution comes from the shuttle, and what the job has reached f
 can differ: the shuttle can stop a job that has recorded nothing about its own end.
 """
 
+import json
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cached_property
 from pathlib import Path
 
-from assessment_outcome import OUTCOME_FILE
-from correction_progress import FAILED_OUTCOME, PROGRESS_FILE
+from assessment_outcome import CHANGED_OUTCOME, INTERRUPTED_OUTCOME, OUTCOME_FILE, RUNNING_OUTCOME
+from correction_progress import FAILED_OUTCOME, PROGRESS_FILE, STARTED_OUTCOME
 from delivery_executions import FAILED_STATUSES, RUNNING_STATUS, held_jobs
 from job_queue import read_json_object, request_of_job
 
@@ -18,6 +19,7 @@ WORK_SCRIPT = Path(__file__).resolve().parent / "assess-work.py"
 ASSESS_COMMAND = "assess"
 CORRECT_COMMAND = "correct"
 REACHED_FILES = {ASSESS_COMMAND: OUTCOME_FILE, CORRECT_COMMAND: PROGRESS_FILE}
+UNFINISHED_OUTCOMES = ("", RUNNING_OUTCOME, STARTED_OUTCOME, INTERRUPTED_OUTCOME)
 
 
 @dataclass(frozen=True)
@@ -67,16 +69,32 @@ class WorkExecution:
         return self.reached.get("outcome", "")
 
     @property
+    def was_stopped_by_fault(self) -> bool:
+        return self.status in FAILED_STATUSES
+
+    @property
     def has_failed(self) -> bool:
-        return self.status in FAILED_STATUSES or self.outcome == FAILED_OUTCOME
+        return self.was_stopped_by_fault or self.outcome == FAILED_OUTCOME
+
+    @property
+    def holds_report(self) -> bool:
+        """Whether an Assessment has left a report that another job can write in the projects."""
+        return bool(self.reached.get("report")) and self.outcome != CHANGED_OUTCOME
 
     @property
     def failure_reason(self) -> str:
-        return self.reached.get("reason") or self.run_state.get("reason") or "the job left no reason"
+        """The one of the job, when it could say how it ended."""
+        own_reason = "" if self.outcome in UNFINISHED_OUTCOMES else self.reached.get("reason")
+        return own_reason or self.run_state.get("reason") or "the job left no reason"
 
     @property
     def end_time(self) -> float:
         return datetime.fromisoformat(self.run_state["ended_at"]).timestamp()
+
+    def note_outcome(self, outcome: str) -> None:
+        """Records the fact that somebody else has written in the roadmap for this job."""
+        self.reached_path.write_text(
+            json.dumps({**self.reached, "outcome": outcome}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
 class ShuttleWorks:
@@ -107,7 +125,6 @@ class ShuttleWorks:
         return sorted(self.ended_executions.get(JobKey(job_command, package_name), ()),
                       key=lambda execution: execution.end_time)
 
-    def corrections_since(self, package_name: str, fact_instant: str) -> list[WorkExecution]:
+    def corrections_since(self, package_name: str, fact_time: float) -> list[WorkExecution]:
         """The corrections that ended after a fact was written: every answer of the human begins a new count of them."""
-        fact_time = datetime.fromisoformat(fact_instant).timestamp()
         return [execution for execution in self.ended(CORRECT_COMMAND, package_name) if execution.end_time >= fact_time]

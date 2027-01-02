@@ -2,6 +2,9 @@
 """Assesses a work package whose tasks are all concluded, and corrects one that was rejected, without the human.
 
 Usage:
+  assess-work.py enqueue --projects <registry.json> --project-settings <path> --orchestrator-states <path>
+                         [--user-file <file>] [--conclude-program <plugin>@<marketplace>:<path>] [--shuttle-home <folder>]
+                         [--dry-run] (<work package> | --every-project)
   assess-work.py assess  --projects <registry.json> [--user-file <file>] [--previous-run <id>] <work package>
   assess-work.py correct --projects <registry.json> --project-settings <path> --orchestrator-states <path>
                          [--user-file <file>] [--previous-run <id>] <work package>
@@ -13,6 +16,23 @@ resumes. The other two paths start from the root of a project:
 --project-settings     the JSON file with the key `permissionMode`. The correction needs `auto`, because in the other modes
                        the commands that write ask a permission, and nobody is there to give it
 --orchestrator-states  the folder with the states of the orchestrators (orchestrator_states.py)
+
+`enqueue` starts the next step of a work, and no model (work_queue.py). It writes jobs in the lane `default` of the queue of
+the shuttle: --shuttle-home, or $LOOM_SHUTTLE_HOME. --every-project is the recurring command, on every open work package of
+the roadmaps of the registry:
+
+- `assessing`   the job `assess`. After a failed one the second starts one hour later. A report that could not be written is
+                written by another job, ten minutes later
+- `correcting`  the job `correct`, when no orchestrator has open work in its project. After a failed one the second starts
+                one hour later, and resumes the same task
+- `closing`     the command closes the work as the answer `works` of answer-work.py does. --conclude-program is the same
+                option of that command
+
+A job that the kill switch or a restart has interrupted starts again, and a work whose job is in the queue or running
+receives none. The fact of a job that ended before it could write it is written by the command. At most one work for each
+activation is closed, or receives such a fact, and a roadmap with uncommitted changes waits for the next one. The output
+says why a work receives no job. A named work starts at once also when its job would wait for its hour. --dry-run checks the
+same things and writes nothing.
 
 `assess` is the job, and works only as a job of the shuttle, in the project with the most requirements of the record:
 
@@ -60,8 +80,10 @@ and the next job resumes the same task. The last line of the output is one of th
   waiting             an orchestrator has open work in the project: nothing changed
   skipped             the work has not to be corrected, with the reason: no conversation started
 
-Exit codes: 0 the job worked, whatever the outcome · 1 a fault of the conversation, of git or of a file, which counts as a
-failed job · 2 wrong usage · 143 stopped by SIGTERM, which writes nothing in the projects.
+Exit codes of the two jobs: 0 the job worked, whatever the outcome · 1 a fault of the conversation, of git or of a file,
+which counts as a failed job · 2 wrong usage · 143 stopped by SIGTERM, which writes nothing in the projects. Exit codes of
+`enqueue`: 0 jobs written or listed, also none · 1 the closing of a named work was interrupted, and the same command resumes
+it · 2 nothing written.
 """
 
 import argparse
@@ -75,11 +97,32 @@ from assessment_run import JOB_FAULTS, AssessmentRun  # noqa: E402
 from correction_run import CorrectionRun  # noqa: E402
 from delegation import InvalidDelegation, load_projects  # noqa: E402
 from delivery_job import PREVIOUS_RUN_OPTION, DeliveryOptions  # noqa: E402
+from installed_program import InstalledProgram  # noqa: E402
 from job_processes import JOB_ID_VARIABLE, end_job_processes, exit_on_stop_signal  # noqa: E402
-from job_queue import WrongUsage, absolute_path, project_path  # noqa: E402
+from job_queue import WrongUsage, absolute_path, check_shuttle_home, project_path  # noqa: E402
+from work_answer import AnswerInterrupted  # noqa: E402
 from work_executions import ASSESS_COMMAND, CORRECT_COMMAND  # noqa: E402
+from work_queue import WorkQueue  # noqa: E402
 
 RUN_FOLDER_VARIABLE = "LOOM_SHUTTLE_RUN_DIR"
+ENQUEUE_COMMAND = "enqueue"
+
+
+def job_options(arguments: argparse.Namespace) -> DeliveryOptions:
+    return DeliveryOptions(arguments.projects, arguments.project_settings, arguments.orchestrator_states, arguments.user_file)
+
+
+def enqueue_works(arguments: argparse.Namespace) -> int:
+    check_shuttle_home(arguments.shuttle_home)
+    if arguments.every_project == bool(arguments.package_name):
+        raise WrongUsage("name a work package, or use --every-project")
+    exit_on_stop_signal()  # as an exception, the signal still lets a file without its commit come back
+    work_queue = WorkQueue(load_projects(arguments.projects), arguments.shuttle_home, job_options(arguments),
+                           arguments.conclude_program, arguments.dry_run)
+    job_count = (work_queue.advance_every_work() if arguments.every_project
+                 else work_queue.advance_named(arguments.package_name))
+    print(f"assess-work enqueue: {job_count} jobs{' (dry run)' if arguments.dry_run else ''}")
+    return 0
 
 
 def assess_work(arguments: argparse.Namespace, run_folder: Path, previous_run: Path | None) -> str:
@@ -88,8 +131,8 @@ def assess_work(arguments: argparse.Namespace, run_folder: Path, previous_run: P
 
 
 def correct_work(arguments: argparse.Namespace, run_folder: Path, previous_run: Path | None) -> str:
-    options = DeliveryOptions(arguments.projects, arguments.project_settings, arguments.orchestrator_states, arguments.user_file)
-    return CorrectionRun(arguments.package_name, load_projects(arguments.projects), options, run_folder, previous_run).execute()
+    return CorrectionRun(arguments.package_name, load_projects(arguments.projects), job_options(arguments), run_folder,
+                         previous_run).execute()
 
 
 def run_job(arguments: argparse.Namespace) -> int:
@@ -128,6 +171,12 @@ def parse_arguments() -> argparse.Namespace:
                                help="<project of the roadmap>/<number of the work package>")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
+    enqueue_parser = commands.add_parser(ENQUEUE_COMMAND, parents=[shared_arguments, correction_arguments])
+    enqueue_parser.add_argument("--conclude-program", type=InstalledProgram, metavar="PROGRAM")
+    enqueue_parser.add_argument("--shuttle-home", type=absolute_path, default=os.environ.get("LOOM_SHUTTLE_HOME"))
+    enqueue_parser.add_argument("--every-project", action="store_true", help="every open work package of the registry")
+    enqueue_parser.add_argument("--dry-run", action="store_true")
+    enqueue_parser.add_argument("package_name", nargs="?", default="", metavar="work-package")
     commands.add_parser(ASSESS_COMMAND, parents=[shared_arguments, job_arguments])
     commands.add_parser(CORRECT_COMMAND, parents=[shared_arguments, correction_arguments, job_arguments])
     return parser.parse_args()
@@ -140,11 +189,11 @@ def main() -> int:
     arguments = parse_arguments()
     sys.stdout.reconfigure(line_buffering=True)  # the human reads the log of a job that is still running
     try:
-        return run_job(arguments)
+        return enqueue_works(arguments) if arguments.command == ENQUEUE_COMMAND else run_job(arguments)
     except WrongUsage as error:
         print(f"assess-work {arguments.command}: {error}", file=sys.stderr)
         return 2
-    except (*JOB_FAULTS, InvalidDelegation) as error:
+    except (*JOB_FAULTS, AnswerInterrupted, InvalidDelegation) as error:
         print(f"assess-work {arguments.command}: {error}", file=sys.stderr)
         return 1
 

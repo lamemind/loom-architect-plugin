@@ -22,9 +22,11 @@ class DeliveryOptions:
     user_file: Path | None = None
 
     def command_arguments(self) -> list[str]:
-        return ["--projects", str(self.registry_path), "--project-settings", self.settings_path,
-                "--orchestrator-states", self.states_path,
-                *(["--user-file", str(self.user_file)] if self.user_file else [])]
+        return [*self.registry_arguments(), "--project-settings", self.settings_path, "--orchestrator-states", self.states_path]
+
+    def registry_arguments(self) -> list[str]:
+        """Those of a job that changes nothing in a project."""
+        return ["--projects", str(self.registry_path), *(["--user-file", str(self.user_file)] if self.user_file else [])]
 
 
 def missing_delivery_reason() -> str:

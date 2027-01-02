@@ -133,7 +133,7 @@ class CorrectionRun:
         failure_reason = single_line(failure_reason)[:MAX_REASON_LENGTH]
         last_line = self.conclude(FAILED_OUTCOME, failure_reason)
         earlier_failures = [execution for execution in self.shuttle_works().corrections_since(
-            self.package_name, record.fact.instant) if execution.has_failed]
+            self.package_name, record.fact.time) if execution.has_failed]
         if len(earlier_failures) + 1 < MAX_FAILED_JOBS:
             return last_line
         return self.conclude_stop(failure_reason, is_question=False)

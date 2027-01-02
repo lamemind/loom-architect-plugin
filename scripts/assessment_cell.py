@@ -41,6 +41,10 @@ class AssessmentFact:
         return FIELD_SEPARATOR.join((self.outcome, self.instant, ", ".join(self.tasks), self.fact_text))
 
     @property
+    def time(self) -> float:
+        return datetime.fromisoformat(self.instant).timestamp()
+
+    @property
     def leaves_something_to_try(self) -> bool:
         return TO_TRY_WORDS in self.fact_text
 
