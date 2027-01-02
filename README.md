@@ -33,6 +33,9 @@ La figura che svolge la funzione di architettura non è ancora nel plugin.
 - **lo script `scripts/prepare.py`**, che accoda ed esegue la preparazione di un work package
 - **lo script `scripts/work-state.py`**, che stampa in JSON lo stato di ogni work package aperto (§Lo stato di un work package)
 - **lo script `scripts/answer-work.py`**, che esegue la risposta dell'umano su un work package, fino alla chiusura (§La risposta su un work package)
+- **il contratto dell'Assessment**, `assessment/assessment-contract.md`, che riceve la conversazione che prova i requirement di un lavoro concluso senza averlo svolto
+- **il contratto della correzione**, `correction/correction-contract.md`, che riceve la conversazione che corregge un lavoro respinto con una sola task nuova
+- **lo script `scripts/assess-work.py`**, che accoda ed esegue l'Assessment e la correzione, e chiude un lavoro che non ha un uso da provare (§L'Assessment e la correzione di un lavoro)
 - **i testi del giudizio di una Request**, in `judgment/`: il contratto del vision architect e quello del lettore cieco, che legge anche una parte di una Vision
 - **lo script `scripts/judge-request.py`**, che accoda ed esegue il giudizio di una Request
 - **il contratto del lavoro su una Request piccola**, `delivery/delivery-contract.md`, che riceve la conversazione che ne realizza il requirement
@@ -334,10 +337,10 @@ Exit code: **0** elenco stampato, anche incompleto · **1** registro illeggibile
 | `passed` | il risultato ha superato l'Assessment, oppure l'umano lo ha accettato. Dopo le parole «Da provare» il testo elenca ciò che aspetta la prova dell'umano |
 | `rejected 1`, `rejected 2` | l'Assessment ha respinto il risultato, per la prima o per la seconda volta di fila |
 | `not-working` | l'umano ha risposto «Non funziona», con le sue parole |
-| `failed 1` | il job dell'Assessment è terminato con un guasto, e viene ripetuto |
-| `stopped assessment`, `stopped correction` | l'Assessment o la correzione si è fermata, con il motivo |
+| `failed 1` | il job dell'Assessment è terminato con un guasto, e un secondo job parte dopo un'ora |
+| `stopped assessment`, `stopped correction` | l'Assessment o la correzione si è fermata, con il motivo oppure con la domanda per l'umano |
 
-Il job dell'Assessment non è ancora nel plugin: oggi soltanto `answer-work.py` scrive la cella, e un lavoro concluso resta «in Assessment».
+La cella viene scritta da `assess-work.py` (§L'Assessment e la correzione di un lavoro) e da `answer-work.py` (§La risposta su un work package).
 
 ## La risposta su un work package
 
@@ -353,7 +356,7 @@ loom-architect-plugin/scripts/answer-work.py <project>/<number> works|not-workin
 | --- | --- | --- |
 | `works` | Funziona | conclude l'epica, porta a `soddisfatto` i requirement «Da provare», porta a `closed` le Request che il record dichiara di chiudere, e toglie il record dalla roadmap |
 | `not-working` | Non funziona | scrive nella cella Assessment le parole dell'umano, che sono obbligatorie. Il lavoro passa «in correzione» |
-| `retry` | Riprova | riporta il lavoro alla fase che si era fermata, con le parole facoltative dell'umano |
+| `retry` | Riprova | riporta il lavoro alla fase che si era fermata, con le parole facoltative dell'umano. Dopo `stopped assessment` svuota la cella, e l'Assessment viene ripetuto. Dopo `rejected 2` e `stopped correction` scrive `rejected 1` con le task giudicate dal rifiuto, e la correzione riprende dalla task rimasta aperta, oppure ne crea una |
 | `accept` | Accetta così | scrive `passed`, e consegna una change request non bloccante per ogni requirement respinto, che conserva il proprio stato. Il lavoro passa «da usare», oppure «in chiusura» quando non ha niente da provare |
 | `stop` | Ferma il lavoro | conclude l'epica e toglie il record dalla roadmap. Le Request e i requirement restano come sono |
 
@@ -380,7 +383,117 @@ Exit code, con il motivo in italiano su stderr per **1** e **2**:
 - **2** rifiuto oppure argomenti non validi, senza output e senza file cambiati
 - **3** risposta eseguita con un push non riuscito: il commit viene pubblicato con il push successivo di quel progetto
 
-**La chiusura di un lavoro «in chiusura»**, senza una risposta dell'umano, è la costante `AUTOMATIC_CLOSING` che la classe `WorkAnswer` di `scripts/work_answer.py` riceve al posto della risposta. Nessun comando la esegue ancora.
+**Un lavoro «in chiusura» viene chiuso da `assess-work.py enqueue`**, senza una risposta dell'umano e con gli stessi effetti di `works`.
+
+## L'Assessment e la correzione di un lavoro
+
+**Un lavoro con ogni task conclusa viene provato da una conversazione che non lo ha svolto, e ciò che viene respinto viene corretto senza l'umano.** Un comando ricorrente avvia la fase che segue lo stato del lavoro (§Lo stato di un work package), e nessun modello decide quale.
+
+```bash
+loom-architect-plugin/scripts/assess-work.py enqueue --projects <registry.json> --project-settings <settings-path> \
+  --orchestrator-states <states-path> --shuttle-home <shuttle-folder> [--user-file <choices.json>] \
+  [--conclude-program loom-works@lamemind:scripts/task/conclude-task.sh] [--dry-run] \
+  (<project>/<number> | --every-project)
+```
+
+Le opzioni hanno lo stesso significato di quelle di `deliver-request.py enqueue` (§Il lavoro su una Request piccola). `--conclude-program` è la stessa opzione di `answer-work.py`, e serve alla chiusura di un lavoro con un'epica o con una lista custom: senza l'opzione quel lavoro resta «in chiusura».
+
+### Il comando ricorrente
+
+**`enqueue --every-project` può essere eseguito ogni minuto senza l'umano**, e legge ogni work package aperto delle roadmap del registro:
+
+| Stato | Che cosa avviene |
+| --- | --- |
+| `assessing` | viene accodato il job dell'Assessment |
+| `correcting` | viene accodato il job della correzione, quando nessun orchestrator ha lavoro aperto nel progetto della correzione |
+| `closing` | il comando chiude il lavoro |
+
+- **un lavoro il cui job è in coda o in corso** non ne riceve un altro
+- **dopo un job fallito** il secondo parte un'ora dopo. Quando fallisce anche il secondo, la cella riceve `stopped assessment` oppure `stopped correction`, e il lavoro passa «decidi tu»
+- **un job interrotto** dal kill switch o da un riavvio non conta come fallito, e viene ripetuto
+- **un Assessment che non ha potuto scrivere l'esito**, per esempio perché un'altra session stava modificando la roadmap, conserva il report nella cartella dell'esecuzione. Un altro job lo scrive dieci minuti dopo, senza una nuova conversazione. Dopo sei job che non riescono a scriverlo il tentativo conta come fallito
+- **il fatto di un job terminato prima di scriverlo** viene scritto dal comando ricorrente
+- **a ogni attivazione il comando scrive nella roadmap per un solo lavoro**, e una roadmap con modifiche non committate aspetta l'attivazione successiva
+
+Con il nome di un work package al posto di `--every-project` il comando avvia subito anche un job che aspetterebbe la propria ora. Con `--dry-run` stampa che cosa farebbe, e non scrive niente.
+
+L'output contiene una riga per ogni lavoro che riceve un job, una per ogni lavoro che aspetta, con il motivo, e termina con il conteggio dei job:
+
+```text
+  <project>/<number>: assessment
+  left out  <project>/<number>: <motivo>
+  unreadable  <path>: <errore>
+assess-work enqueue: 1 jobs
+```
+
+**Il comando diventa ricorrente** con un file JSON nella cartella `recurring/` dello shuttle. La riga di `bash` legge a ogni attivazione la cartella della versione installata (§L'accodamento ricorrente), e ogni path assoluto è quello della macchina:
+
+```json
+{
+  "cwd": "<root di un progetto>",
+  "command": [
+    "bash",
+    "-c",
+    "exec \"$(jq -er '.plugins[\"loom-architect@lamemind\"][0].installPath' ~/.claude/plugins/installed_plugins.json)/scripts/assess-work.py\" enqueue --every-project \"$@\"",
+    "work-enqueue",
+    "--projects", "<registry.json>",
+    "--project-settings", ".claude/loom-works.json",
+    "--orchestrator-states", ".claude/loom/orchestrator",
+    "--shuttle-home", "<shuttle-folder>",
+    "--user-file", "<choices.json>",
+    "--conclude-program", "loom-works@lamemind:scripts/task/conclude-task.sh"
+  ],
+  "interval_seconds": 60,
+  "timeout_seconds": 300,
+  "label": "accodamento di Assessment e correzioni dei work package"
+}
+```
+
+**Il file valuta subito ogni lavoro già concluso**, compresi quelli che l'umano ha guidato da sé. Prima di scriverlo si esegue lo stesso comando con `--dry-run`.
+
+### Il job dell'Assessment
+
+Il job lavora nel progetto che contiene più requirement del record, nella lane `default`, e dura al massimo 3 ore. Non aspetta un orchestrator attivo, perché non modifica il prodotto.
+
+1. **avvia una conversazione**, che riceve il record, i requirement con la loro verifica, la Vision, il Definition Document, i principle e gli standard. Non riceve lo stato dei requirement, e non ha gli strumenti Edit e Write. Il contratto le vieta di leggere i task file, lo stato dell'orchestrator e i transcript di chi ha svolto il lavoro
+2. **riceve un report con i controlli di ogni requirement**: che cosa è stato eseguito o letto, che cosa è stato osservato e un risultato. La conversazione può completare il report una volta
+3. **calcola l'esito di ogni requirement**, che la conversazione non sceglie
+4. **scrive** la cella Stato dei requirement, una change request non bloccante per ogni principle o standard violato, e per ultima la cella Assessment, con un commit e un push in ogni progetto
+
+| Controlli di un requirement | Cella Stato |
+| --- | --- |
+| almeno uno `missing` | `non soddisfatto`, con che cosa manca. Il lavoro è respinto |
+| nessuno `missing`, almeno uno `to_try` | `in parte`, con le parole «Da provare» e con ciò che l'umano deve provare |
+| almeno uno `outside`, cioè una parte affidata a un altro lavoro | `in parte`, con la parte che resta. Lo stato non cambia nemmeno dopo la risposta «Funziona» |
+| tutti `proved` | `soddisfatto`, con la prova |
+
+**La conversazione non avvia un altro modello.** Quando la verifica di un requirement prescrive una prova con il modello vero, vale il suo output registrato, e senza output il requirement è «Da provare».
+
+L'ultima riga dell'output riporta l'esito: un fatto della cella Assessment, oppure `unwritten`, `changed` quando le task o i requirement sono cambiati durante la prova, e `skipped` quando il lavoro non va provato. Il file `assessment.json` nella cartella dell'esecuzione contiene ogni controllo.
+
+### Il job della correzione
+
+Il job lavora nel progetto dell'epica o della lista custom del lavoro. Senza nessuna delle due lavora nel progetto che contiene più task del record. Richiede il permission mode `auto`.
+
+1. **controlla gli orchestrator**, con la stessa regola del lavoro su una Request piccola
+2. **avvia una conversazione**, che riceve il rifiuto dell'Assessment o le parole dell'umano, e crea una sola task con le skill del plugin `loom-works`. La task ha un deliverable per ogni requirement respinto, oppure uno per le parole dell'umano. Le task già concluse non vengono riaperte
+3. **la stessa conversazione** esegue la task, pubblica la versione che le regole del progetto ammettono, e conclude la task
+4. **controlla** nei file e in git la task, i commit, il push e il tag, e riporta una sola volta alla conversazione ciò che manca
+
+La task diventa una task child dell'epica del lavoro, oppure un membro della sua lista custom. Senza nessuna delle due il comando ne scrive l'id nella cella Task del record. Dopo la sua conclusione il lavoro torna «in Assessment», che prova di nuovo ogni requirement.
+
+| Esito | Significato |
+| --- | --- |
+| `corrected` | la task è conclusa, e la riga nomina la versione pubblicata |
+| `failed` | la task non è conclusa. Il secondo job riprende la stessa task |
+| `stopped correction` | è fallito anche il secondo job, oppure la correzione richiede una scelta o un'azione dell'umano. Vale anche per un rifiuto che la conversazione ritiene sbagliato |
+| `unwritten` | lo stesso, e la roadmap non ha ricevuto il fatto, che il comando ricorrente scrive dopo |
+| `waiting` | un orchestrator ha lavoro aperto nel progetto, e nessun file è cambiato |
+| `skipped` | il lavoro non va corretto, e nessuna conversazione è stata avviata |
+
+**Le modifiche che la conversazione non ha committato vengono annullate** dopo ogni esito diverso da `corrected`, e salvate come patch nella cartella dell'esecuzione, che il job successivo riceve.
+
+Exit code dei due job: **0** il job ha lavorato, con qualunque esito · **1** un guasto della conversazione, di git o di un file, che conta come un job fallito · **2** argomenti non validi · **143** job interrotto. Exit code di `enqueue`: **0** job scritti o elencati, anche nessuno · **1** la chiusura di un lavoro indicato per nome si è interrotta, e lo stesso comando la riprende · **2** niente è stato scritto.
 
 ## Il triage delle change request
 
