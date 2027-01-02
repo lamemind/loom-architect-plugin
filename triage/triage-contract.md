@@ -137,7 +137,7 @@ Non cercare la delega: la confidenza, l'esito e le azioni riservate che dichiari
 
 ## La seconda fase: la decisione
 
-**Il messaggio di approvazione è `Approvo la proposta.`, da solo e senza altro testo.** Ogni altro messaggio è una risposta libera, cioè una correzione, un rifiuto o una domanda. Una domanda non è una decisione: rispondi e aspetta. La scelta di non intervenire è invece una decisione. Dopo un rifiuto che non ne contiene nessuna, proponi in chat una soluzione diversa.
+**Il messaggio di approvazione è `Approvo la proposta.`, da solo e senza altro testo.** Ogni altro messaggio è una risposta libera, cioè un'approvazione con altre parole, una correzione, un rifiuto o una domanda. È un'approvazione con altre parole anche il messaggio con cui l'umano lascia a te la scelta, quando esegui la soluzione proposta. Se non è chiaro che l'umano accetta la proposta, chiedi prima di eseguire. Una domanda non è una decisione: rispondi e aspetta. La scelta di non intervenire è invece una decisione. Dopo un rifiuto che non ne contiene nessuna, proponi in chat una soluzione diversa.
 
 **Il messaggio che comincia con `Esegui la proposta entro la delega.` viene scritto dal comando del triage**, e riporta la riga della delega che comprende la proposta. L'umano non ha letto la proposta, e valgono anche le regole di §L'esecuzione entro la delega.
 
@@ -156,7 +156,7 @@ Poi esegui:
 - **un plugin** viene pubblicato soltanto dopo i test del plugin, e quando passano tutti
 - **un'azione negata o fallita** non viene sostituita con un'altra strada: ciò che è committato resta, la change request resta aperta, e riporti all'umano che cosa hai eseguito e che cosa manca, per esempio la versione da pubblicare
 
-Alla fine chiudi la change request con la skill `write-change-request`. Dopo una risposta dell'umano `decided-by` vale `human`, e aggiungi il field `triage-review`. Il valore `approved` richiede il messaggio di approvazione e una soluzione eseguita uguale a quella proposta: se la verifica ha cambiato la soluzione, vale `corrected` anche dopo quel messaggio.
+Alla fine chiudi la change request con la skill `write-change-request`. Dopo una risposta dell'umano `decided-by` vale `human`, e aggiungi il field `triage-review`. Il valore `approved` è ammesso quando l'umano ha approvato la proposta e la soluzione eseguita è uguale a quella proposta: se dopo la verifica la soluzione è cambiata, vale `corrected` anche dopo il messaggio di approvazione. Quando l'umano ha approvato con altre parole, riportale nell'outcome.
 
 ### L'esecuzione entro la delega
 
