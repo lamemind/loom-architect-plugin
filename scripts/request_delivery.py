@@ -4,9 +4,7 @@ Until the closure nothing here changes a file of the architecture. Whatever ends
 too, undoes the changes that the conversation has not committed: half a work would make the tests of the others red.
 """
 
-import signal
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -19,6 +17,7 @@ from delivery_conversation import (
 )
 from delivery_progress import DeliveryProgress
 from delivery_record import DeliveryRecord
+from job_processes import time_limit
 from own_changes import OwnChanges
 from repository_file import InvalidRequest
 from withdrawal_section import WithdrawalBlock
@@ -42,20 +41,6 @@ class WorkStopped(Exception):
         super().__init__(reason)
         self.reason = reason
         self.blocking_points = tuple(blocking_points)
-
-
-@contextmanager
-def time_limit(limit_seconds: int) -> Iterator[None]:
-    """The job ends its own work before the shuttle does it, so that the failure counts and leaves nothing behind."""
-    def stop_work(*_: object) -> None:
-        raise WorkFailed(f"the work did not end in {limit_seconds // 60} minutes")
-
-    signal.signal(signal.SIGALRM, stop_work)
-    signal.alarm(limit_seconds)
-    try:
-        yield
-    finally:
-        signal.alarm(0)
 
 
 class RequestDelivery:
@@ -93,7 +78,7 @@ class RequestDelivery:
     def execute(self) -> None:
         """Brings the work to its delivery, from the first step that is missing. WorkFailed or WorkStopped otherwise."""
         try:
-            with time_limit(WORK_LIMIT_SECONDS):
+            with time_limit(WORK_LIMIT_SECONDS, WorkFailed):
                 self.complete_delivery()
         except BaseException:
             self.undo_changes()

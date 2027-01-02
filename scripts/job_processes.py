@@ -9,7 +9,8 @@ import os
 import signal
 import sys
 import time
-from contextlib import suppress
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 JOB_ID_VARIABLE = "LOOM_SHUTTLE_JOB_ID"
@@ -22,6 +23,20 @@ POLL_SECONDS = 0.1
 def exit_on_stop_signal() -> None:
     """SIGTERM becomes an exception, so that whoever started a process can end it."""
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(STOPPED_EXIT_CODE))
+
+
+@contextmanager
+def time_limit(limit_seconds: int, error_type: type[Exception]) -> Iterator[None]:
+    """The job ends its own work before the shuttle does it, so that the failure counts and leaves nothing behind."""
+    def stop_work(*_: object) -> None:
+        raise error_type(f"the work did not end in {limit_seconds // 60} minutes")
+
+    signal.signal(signal.SIGALRM, stop_work)
+    signal.alarm(limit_seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
 
 
 def job_processes(job_id: str) -> list[int]:

@@ -19,12 +19,16 @@ from requirement_file import SATISFIED_STATE
 # What closes a work that nobody has to use: the human has approved it with the record, and gives no answer.
 AUTOMATIC_CLOSING = "close"
 PARTIAL_STATE = "in parte"
+# In the state of a requirement, before the part that another work realizes.
+OUTSIDE_WORDS = "Fuori da questo lavoro"
 STATE_LABELS = {OPEN: "aperto", CORRECTING: "in correzione", ASSESSING: "in Assessment", DECIDE: "decidi tu",
                 TO_USE: "da usare", CLOSING: "in chiusura"}
 ANSWER_LABELS = {WORKS_ANSWER: "Funziona", NOT_WORKING_ANSWER: "Non funziona", RETRY_ANSWER: "Riprova",
                  ACCEPT_ANSWER: "Accetta così", STOP_ANSWER: "Ferma il lavoro"}
 RETRY_WORDS = "L'umano ha risposto «Riprova»"
 RETRY_OPENING = re.compile(rf"^{RETRY_WORDS}(?:, con queste parole: «[^»]*»)?\.\s*")
+# In the message of a commit, before the words that no file keeps.
+COMMITTED_WORDS = "Parole dell'umano: "
 QUOTED_TEXT = re.compile(r"«[^»]*»")
 
 
@@ -77,11 +81,13 @@ def waits_for_proof(state_text: str) -> bool:
 
 
 def proved_state(state_text: str) -> str:
-    """The state after «Funziona», with what the Assessment had already proved."""
+    """The state after «Funziona», with what the Assessment had already proved. The use of the human does not complete a
+    requirement of which another work realizes a part."""
     proof_text = state_text.removeprefix(PARTIAL_STATE).partition(TO_TRY_WORDS)[0].strip(" :;,.—-(«*`")
     sentences = [f"{proof_text}." if proof_text else "",
                  f"Il {date.today().isoformat()} l'umano ha usato il risultato, e ha risposto «Funziona»"]
-    return f"{SATISFIED_STATE}: {' '.join(filter(None, sentences))}"
+    state_name = PARTIAL_STATE if OUTSIDE_WORDS in proof_text else SATISFIED_STATE
+    return f"{state_name}: {' '.join(filter(None, sentences))}"
 # </editor-fold>
 
 
@@ -101,4 +107,4 @@ def commit_message(action_name: str, package_number: str, roadmap_project: str, 
     outcome_text = (f"l'umano ha risposto «{ANSWER_LABELS[action_name]}»" if action_name in ANSWER_LABELS
                     else "chiuso dopo l'Assessment, senza un uso da provare")
     subject = f"roadmap: work package {package_number} di {roadmap_project}, {outcome_text}"
-    return f"{subject}\n\nParole dell'umano: {quoted(human_words)}" if human_words else subject
+    return f"{subject}\n\n{COMMITTED_WORDS}{quoted(human_words)}" if human_words else subject

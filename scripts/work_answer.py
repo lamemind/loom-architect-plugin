@@ -26,9 +26,10 @@ from judgment_section import quoted
 from package_refusals import last_refusal
 from package_states import ACCEPT_ANSWER, NOT_WORKING_ANSWER, RETRY_ANSWER, STOP_ANSWER, WORKS_ANSWER, OpenRecord
 from planned_changes import PlannedChanges
+from project_commits import commit_project_changes, push_failure
 from project_files import Project
 from record_tasks import RecordTask, is_concluded_progress, list_progress
-from repository_file import FileChange, FormRefused, InvalidRequest, RepositoryFile, RequestChanged, commit_changes
+from repository_file import FileChange, FormRefused, InvalidRequest, RepositoryFile, RequestChanged
 from requirement_file import SATISFIED_STATE, STATE_COLUMN, requirement_cells, with_cells
 from task_conclusion import ConclusionFailed, TaskConclusion, conclude_task
 from work_package import (
@@ -262,27 +263,14 @@ class WorkAnswer:
         # the cell holds the words of every other answer, and after this one it is empty
         kept_nowhere = self.human_words if self.record.fact and self.record.fact.outcome == STOPPED_ASSESSMENT else ""
         message = commit_message(self.answer, self.record.package_number, self.roadmap_project, kept_nowhere)
-        if refusal_text := commit_changes(file_changes, message):
-            raise FormRefused(refusal_text)
-        commit_id = file_changes[0].changed_file.run_checked_git("rev-parse", "--short", "HEAD")
-        self.report.commits.append({"project": project_id, "commit": commit_id})
+        self.report.commits.append({"project": project_id, "commit": commit_project_changes(file_changes, message)})
 
     def push_project(self, project_id: str) -> None:
         """Pushes what this answer has committed, and what an interrupted one had not pushed."""
         concerned_files = [*self.planned_changes.files_of(project_id), self.list_file(project_id)]
-        main_file = concerned_files[0]
-        if not main_file.run_git("remote").stdout.strip():
-            return
-        is_behind = project_id in self.unpushed_projects or any(map(has_unpushed_commit, concerned_files))
-        if is_behind and (failure_reason := main_file.push_commit()):
+        if failure_reason := push_failure(concerned_files, is_behind=project_id in self.unpushed_projects):
             self.report.push_failures.append({"project": project_id, "reason": failure_reason})
     # </editor-fold>
-
-
-def has_unpushed_commit(repository_file: RepositoryFile) -> bool:
-    completed = repository_file.run_git("log", "-1", "--format=%h", "HEAD", "--not", "--remotes", "--",
-                                        repository_file.relative_path)
-    return bool(completed.stdout.strip())
 
 
 def with_closed_request(file_text: str, project_id: str, request_id: str) -> str:
