@@ -8,7 +8,7 @@ import re
 from collections.abc import Iterable, Sequence
 
 from answer_texts import OUTSIDE_WORDS, PARTIAL_STATE
-from assessment_cell import STOPPED_ASSESSMENT, TO_TRY_WORDS
+from assessment_cell import STOPPED_ASSESSMENT, STOPPED_CORRECTION, TO_TRY_WORDS
 from assessment_report import MISSING, OUTSIDE, PROVED, TO_TRY, AssessedRequirement, AssessmentReport
 from judgment_conversations import single_line
 from judgment_section import quoted
@@ -74,8 +74,17 @@ def failure_text(outcome: str, failure_reason: str) -> str:
     return f"{opening_text}: {quoted(failure_reason)}."
 
 
+def stopped_correction_text(reason: str, is_question: bool, task_name: str) -> str:
+    """`is_question` tells a correction that needs the human from one whose jobs have failed."""
+    opening_text = ("La correzione si è fermata, e aspetta l'umano" if is_question
+                    else "Due job della correzione non hanno concluso il lavoro")
+    task_text = f" La correzione si trova in `{task_name}`." if task_name else ""
+    return f"{opening_text}: {quoted(reason)}.{task_text}"
+
+
 def assessment_message(outcome: str, package_number: str, roadmap_project: str) -> str:
-    return f"roadmap: work package {package_number} di {roadmap_project}, Assessment: {outcome}"
+    phase_name = "correzione" if outcome == STOPPED_CORRECTION else "Assessment"
+    return f"roadmap: work package {package_number} di {roadmap_project}, {phase_name}: {outcome}"
 
 
 def printed_report(report: AssessmentReport) -> str:

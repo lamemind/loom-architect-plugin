@@ -10,12 +10,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from assessed_work import AssessedWork, is_to_assess, read_record, read_work
-from assessment_cell import FAILED_ONCE, PASSED, STOPPED_ASSESSMENT, current_fact, with_fact
+from assessment_cell import FAILED_ONCE, PASSED, STOPPED_ASSESSMENT, STOPPED_CORRECTION, current_fact, with_fact
 from assessment_outcome import AssessmentOutcome
 from assessment_report import AssessedRequirement
 from assessment_texts import assessment_message, fact_text, failure_text, requirement_state
 from joint_commits import hook_refusal
-from package_states import OpenRecord
+from package_states import ASSESSING, CORRECTING, OpenRecord
 from planned_changes import PlannedChanges
 from project_commits import commit_project_changes, push_failure
 from record_history import next_rejection
@@ -112,16 +112,28 @@ class AssessmentRecord:
     def write_failure(self, failure_reason: str) -> WritingReport:
         """The fact of a job that gave no outcome: the first one is repeated, and after the second the human decides.
         WorkChanged when the work is no longer to assess."""
+        record = self.record_in(ASSESSING)
+        is_second = record.is_fact_current and record.fact.outcome == FAILED_ONCE
+        outcome = STOPPED_ASSESSMENT if is_second else FAILED_ONCE
+        return self.write_fact(record, outcome, failure_text(outcome, failure_reason))
+
+    def write_stopped_correction(self, stop_text: str) -> WritingReport:
+        """The fact of a correction that goes on only with the human. WorkChanged when the work is no longer to correct."""
+        return self.write_fact(self.record_in(CORRECTING), STOPPED_CORRECTION, stop_text)
+
+    def record_in(self, expected_state: str) -> OpenRecord:
         try:
             record = read_record(self.package_name, self.projects)
         except InvalidWorkPackage as error:
             raise WorkChanged(str(error)) from None
-        if not is_to_assess(record):
+        if record.state != expected_state:
             raise WorkChanged(f"its state is {record.state}")
-        is_second = record.is_fact_current and record.fact.outcome == FAILED_ONCE
-        writing_report = WritingReport(STOPPED_ASSESSMENT if is_second else FAILED_ONCE)
+        return record
+
+    def write_fact(self, record: OpenRecord, outcome: str, text_of_fact: str) -> WritingReport:
+        writing_report = WritingReport(outcome)
         planned_changes = PlannedChanges(self.project_roots)
-        self.edit_fact(planned_changes, record, writing_report.outcome, failure_text(writing_report.outcome, failure_reason))
+        self.edit_fact(planned_changes, record, outcome, text_of_fact)
         self.commit_projects(planned_changes, record, writing_report)
         return writing_report
 

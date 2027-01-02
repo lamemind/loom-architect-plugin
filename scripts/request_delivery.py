@@ -216,12 +216,8 @@ class RequestDelivery:
         self.progress.save(self.run_folder)
 
     def uncommitted_faults(self, checked_delivery: CheckedDelivery) -> list[str]:
-        pending_paths = [file_path for file_path in self.own_changes.pending_paths() if not file_path.is_dir()]
-        # a repository inside another one is a submodule, and its new commit is a change of the outer one
-        changed_paths = self.work_tree.changed_contents().keys() - self.own_changes.contents_before.keys()
-        pending_paths += [folder_path for folder_path in {Path(commit.repository) for commit in checked_delivery.commits}
-                          if folder_path in changed_paths]
-        return [f"not committed: {', '.join(map(str, sorted(pending_paths)))}"] if pending_paths else []
+        uncommitted_paths = self.own_changes.uncommitted_paths(Path(commit.repository) for commit in checked_delivery.commits)
+        return [f"not committed: {', '.join(map(str, uncommitted_paths))}"] if uncommitted_paths else []
     # </editor-fold>
 
     def undo_changes(self) -> None:
@@ -234,8 +230,5 @@ class RequestDelivery:
         if undone_changes.patch_paths:
             self.progress.patches = list(map(str, undone_changes.patch_paths))
             self.progress.save(self.run_folder)
-            print(f"changes undone, and saved in {', '.join(patch_path.name for patch_path in undone_changes.patch_paths)}")
-        for file_path in undone_changes.kept_paths:
-            print(f"not undone, because another session has changed it too: {file_path}")
-        for file_path in undone_changes.unknown_paths:
-            print(f"changed during the work, and nobody knows by whom: {file_path}")
+        for note_text in undone_changes.notes():
+            print(note_text)

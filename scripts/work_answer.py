@@ -14,8 +14,7 @@ from dataclasses import dataclass, field
 
 from accepted_rejections import AcceptedRejection
 from answer_texts import (
-    AUTOMATIC_CLOSING, accepted_text, commit_message, conclusion_reason, proved_state, refusal_details, retry_text,
-    waits_for_proof, without_quotes,
+    AUTOMATIC_CLOSING, accepted_text, commit_message, conclusion_reason, proved_state, retry_text, waits_for_proof,
 )
 from assessment_cell import (
     NOT_WORKING, PASSED, REJECTED_ONCE, STOPPED_ASSESSMENT, AssessmentFact, current_fact, with_fact,
@@ -23,7 +22,7 @@ from assessment_cell import (
 from installed_program import InstalledProgram, MissingProgram
 from joint_commits import hook_refusal
 from judgment_section import quoted
-from package_refusals import last_refusal
+from package_refusals import last_refusal, refused_requirements
 from package_states import ACCEPT_ANSWER, NOT_WORKING_ANSWER, RETRY_ANSWER, STOP_ANSWER, WORKS_ANSWER, OpenRecord
 from planned_changes import PlannedChanges
 from project_commits import commit_project_changes, push_failure
@@ -165,20 +164,21 @@ class WorkAnswer:
     def plan_removal(self) -> None:
         self.edit_roadmap(lambda roadmap_text: without_record(roadmap_text, self.record.package_number))
 
-    def plan_fact(self, outcome: str, fact_text: str) -> None:
-        new_fact = current_fact(outcome, self.record.record_tasks.names, fact_text)
+    def plan_fact(self, outcome: str, fact_text: str, judged_tasks: tuple[str, ...] = ()) -> None:
+        new_fact = current_fact(outcome, judged_tasks or self.record.record_tasks.names, fact_text)
         self.edit_roadmap(lambda roadmap_text: with_fact(roadmap_text, self.record.package_number, new_fact))
 
     def edit_roadmap(self, edit_text: Callable[[str], str]) -> None:
         self.planned_changes.edit(self.roadmap_project, str(ROADMAP_PATH), edit_text)
 
     def plan_retry(self) -> None:
-        """The work goes back to the phase that had stopped."""
+        """The work goes back to the phase that had stopped. The fact names the tasks that the refusal has judged: with the
+        one of a correction left halfway, its conclusion would not send the work back to be assessed."""
         if self.record.fact.outcome == STOPPED_ASSESSMENT:
             self.edit_roadmap(lambda roadmap_text: with_fact(roadmap_text, self.record.package_number, None))
             return
         refusal = last_refusal(self.roadmap_file, self.record.package_number)
-        self.plan_fact(REJECTED_ONCE, retry_text(self.human_words, refusal))
+        self.plan_fact(REJECTED_ONCE, retry_text(self.human_words, refusal), refusal.tasks if refusal else ())
 
     def plan_acceptance(self) -> None:
         is_assessed = self.record.fact.outcome != STOPPED_ASSESSMENT
@@ -195,11 +195,8 @@ class WorkAnswer:
 
     def rejected_requirements(self, requirements: list[PackageRequirement], refusal: AssessmentFact) -> list[PackageRequirement]:
         """The requirements of the record that the refusal names, except one that is satisfied: a rejection can cite it."""
-        named_ids, ranged_ids = named_requirements(without_quotes(refusal_details(refusal)), self.roadmap_project)
-        refused_ids = {(project_id, f"R{number}") for project_id, number in named_ids | ranged_ids}
-        return [requirement for requirement in requirements
-                if (requirement.project_id, requirement.requirement_id) in refused_ids
-                and not self.requirement_state(requirement).startswith(SATISFIED_STATE)]
+        return [requirement for requirement in refused_requirements(refusal, requirements, self.roadmap_project)
+                if not self.requirement_state(requirement).startswith(SATISFIED_STATE)]
 
     def plan_change_request(self, rejection: AcceptedRejection) -> None:
         project_id = rejection.requirement.project_id

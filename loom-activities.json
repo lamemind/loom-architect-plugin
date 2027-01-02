@@ -6,6 +6,7 @@
     { "id": "request-judgment", "label": "Giudizio di una Request: vision architect", "model": "claude-opus-5-6", "effort": "high" },
     { "id": "blind-reader", "label": "Lettore cieco di un'architettura", "model": "claude-opus-5-6", "effort": "high" },
     { "id": "request-delivery", "label": "Lavoro di una Request piccola", "model": "claude-opus-5-6", "effort": "high" },
-    { "id": "work-assessment", "label": "Assessment di un lavoro concluso", "model": "claude-opus-5-6", "effort": "high" }
+    { "id": "work-assessment", "label": "Assessment di un lavoro concluso", "model": "claude-opus-5-6", "effort": "high" },
+    { "id": "work-correction", "label": "Correzione di un lavoro respinto", "model": "claude-opus-5-6", "effort": "high" }
   ]
 }

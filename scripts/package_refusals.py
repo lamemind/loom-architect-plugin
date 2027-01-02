@@ -4,11 +4,12 @@ The cell Assessment keeps the last fact alone, and after a correction that stopp
 correction had to do is then in the commits of the roadmap.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 
+from answer_texts import refusal_details, without_quotes
 from assessment_cell import NOT_WORKING, REJECTED_ONCE, REJECTED_TWICE, AssessmentFact, parse_fact
 from repository_file import RepositoryFile
-from work_package import InvalidWorkPackage, open_package
+from work_package import InvalidWorkPackage, PackageRequirement, named_requirements, open_package
 
 REFUSALS = (REJECTED_ONCE, REJECTED_TWICE, NOT_WORKING)
 
@@ -33,3 +34,12 @@ def readable_fact(roadmap_text: str, package_number: str) -> AssessmentFact | No
         return parse_fact(open_package(roadmap_text, package_number).assessment_text)
     except InvalidWorkPackage:  # an earlier version can have another form, or not have the record
         return None
+
+
+def refused_requirements(refusal: AssessmentFact, requirements: Sequence[PackageRequirement], roadmap_project: str
+                         ) -> list[PackageRequirement]:
+    """The requirements that the refusal names; none when the human has refused the result with words alone."""
+    named_ids, ranged_ids = named_requirements(without_quotes(refusal_details(refusal)), roadmap_project)
+    refused_ids = {(project_id, f"R{number}") for project_id, number in named_ids | ranged_ids}
+    return [requirement for requirement in requirements
+            if (requirement.project_id, requirement.requirement_id) in refused_ids]

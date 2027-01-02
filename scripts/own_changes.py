@@ -23,6 +23,14 @@ class UndoneChanges:
     kept_paths: tuple[Path, ...]
     unknown_paths: tuple[Path, ...]
 
+    def notes(self) -> list[str]:
+        """What the output of the job says of them."""
+        return [
+            *([f"changes undone, and saved in {', '.join(patch_path.name for patch_path in self.patch_paths)}"]
+              if self.patch_paths else []),
+            *(f"not undone, because another session has changed it too: {file_path}" for file_path in self.kept_paths),
+            *(f"changed during the work, and nobody knows by whom: {file_path}" for file_path in self.unknown_paths)]
+
 
 class OwnChanges:
     """`base_commits` are the last ones when the conversation began, by the folder of their repository."""
@@ -62,6 +70,13 @@ class OwnChanges:
         current_contents = self.work_tree.changed_contents()
         return [file_path for file_path in self.left_contents()
                 if file_path in current_contents and not self.is_as_before(file_path, current_contents[file_path])]
+
+    def uncommitted_paths(self, committed_repositories: Iterable[Path]) -> list[Path]:
+        """What a concluded work must not leave: its pending files and, when it has committed in a submodule, the change of
+        the repository that holds the submodule."""
+        changed_paths = self.work_tree.changed_contents().keys() - self.contents_before.keys()
+        return sorted({*(file_path for file_path in self.pending_paths() if not file_path.is_dir()),
+                       *(changed_paths & set(committed_repositories))})
 
     def busy_paths(self) -> list[Path]:
         """The files that the conversation has changed although another session was already changing them."""

@@ -97,6 +97,8 @@ class TaskCells:
                 f"{self.work_package.roadmap_project}, con {task_names}")
 
     def requirement_changes(self) -> dict[str, list[FileChange]]:
+        if not any(self.requirements_of_task.values()):  # the files can be busy, and nothing has to change in them
+            return {}
         found_files = []
         for file_path, requirements in self.work_package.requirements_by_file().items():
             project_id = requirements[0].project_id
