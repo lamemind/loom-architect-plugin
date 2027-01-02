@@ -27,6 +27,8 @@ the roadmaps of the registry:
                 one hour later, and resumes the same task
 - `closing`     the command closes the work as the answer `works` of answer-work.py does. --conclude-program is the same
                 option of that command
+                A closing that is still refused one hour after the Assessment passed leaves one blocking change request in
+                the project of the roadmap (refused_closing.py), and the command goes on trying
 
 A job that the kill switch or a restart has interrupted starts again, and a work whose job is in the queue or running
 receives none. The fact of a job that ended before it could write it is written by the command. At most one work for each

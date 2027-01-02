@@ -414,6 +414,7 @@ Le opzioni hanno lo stesso significato di quelle di `deliver-request.py enqueue`
 - **un Assessment che non ha potuto scrivere l'esito**, per esempio perché un'altra session stava modificando la roadmap, conserva il report nella cartella dell'esecuzione. Un altro job lo scrive dieci minuti dopo, senza una nuova conversazione. Dopo sei job che non riescono a scriverlo il tentativo conta come fallito
 - **il fatto di un job terminato prima di scriverlo** viene scritto dal comando ricorrente
 - **a ogni attivazione il comando scrive nella roadmap per un solo lavoro**, e una roadmap con modifiche non committate aspetta l'attivazione successiva
+- **una chiusura rifiutata o interrotta** viene ripetuta all'attivazione successiva. Quando è passata almeno un'ora dall'istante del fatto `passed`, il comando consegna nel progetto della roadmap una change request bloccante con il motivo, una sola per ogni fatto. Una roadmap con modifiche non committate non ne produce, perché la chiusura non viene tentata
 
 Con il nome di un work package al posto di `--every-project` il comando avvia subito anche un job che aspetterebbe la propria ora. Con `--dry-run` stampa che cosa farebbe, e non scrive niente.
 

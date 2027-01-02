@@ -27,6 +27,7 @@ from job_queue import WrongUsage, slug_text, utc_stamp, write_job
 from orchestrator_states import open_orchestrator
 from package_states import ASSESSING, CLOSING, CORRECTING, OpenRecord, RecordReader
 from project_files import FileReader, Project
+from refused_closing import report_refused_closing
 from repository_file import RepositoryFile
 from work_answer import AnswerInterrupted, AnswerRefused, WorkAnswer
 from work_executions import ASSESS_COMMAND, CORRECT_COMMAND, WORK_SCRIPT, ShuttleWorks, WorkExecution
@@ -266,10 +267,19 @@ class WorkQueue:
         work_answer = WorkAnswer(record, AUTOMATIC_CLOSING, "", self.loom_projects, self.conclude_program)
         try:
             report = work_answer.execute()
-        except AnswerInterrupted:  # the next activation resumes it from the step that is missing
-            self.has_written = True
+        except (AnswerRefused, AnswerInterrupted) as refusal:
+            # after an interruption the next activation resumes the closing from the step that is missing
+            self.has_written = isinstance(refusal, AnswerInterrupted)
+            self.report_refusal(record, str(refusal))
             raise
         commit_names = ", ".join(f"{commit['commit']} of {commit['project']}" for commit in report.commits)
         print("  ".join([f"  {record.package_name}: closed, with {commit_names}",
                          *(f"not pushed: {failure['project']}: {failure['reason']}" for failure in report.push_failures)]))
+
+    def report_refusal(self, record: OpenRecord, refusal_text: str) -> None:
+        """A change request that cannot be written does not hide why the closing was refused."""
+        try:
+            report_refused_closing(record, refusal_text, Path(self.projects[record.roadmap_project]).resolve())
+        except WRITING_FAULTS as error:
+            print(f"  {record.package_name}: change request not written: {error}")
     # </editor-fold>
