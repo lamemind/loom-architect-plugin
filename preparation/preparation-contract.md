@@ -59,7 +59,7 @@ Dove la pagina e un requirement divergono prevale il requirement, e la differenz
    - `Parent Task` nelle child, e `- [ ] T<n> (<nome breve>) chiusa` negli acceptance criteria dell'epica
    - Description con il work package, gli id dei requirement e i link agli oggetti
    - almeno un acceptance criterion verificabile per ogni requirement
-   - l'ultimo deliverable di ogni task è `[ARCHITECTURE]`: aggiorna lo stato dei requirement con la prova, e vi scrive le scelte di chi esegue
+   - l'ultimo deliverable di ogni task è `[ARCHITECTURE]`: chi esegue scrive in «La verifica» i comandi che provano ogni requirement, e nel testo dei requirement le proprie scelte che cambiano ciò che il prodotto fa. Non modifica la colonna Stato, che viene scritta dal comando dell'Assessment
    - le dipendenze, anche verso task di altri progetti
 3. **Compila le celle Task** dei requirement e del record {{il numero del record}}. Ogni requirement deve comparire in almeno una task.
 4. **Guida i preflight uno alla volta**, nell'ordine delle dipendenze, così le risposte del primo valgono per i successivi. Per ciascuno:
